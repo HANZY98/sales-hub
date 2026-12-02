@@ -47,47 +47,39 @@ export function formatValue(value: unknown): string {
   return String(value);
 }
 
-export type RangeKey = "30" | "90" | "month" | "lastMonth" | "year" | "all" | "custom";
+export type RangeKey = "day" | "week" | "month" | "year";
 
 export const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
-  { key: "30", label: "Last 30 days" },
-  { key: "90", label: "Last 90 days" },
-  { key: "month", label: "This month" },
-  { key: "lastMonth", label: "Last month" },
-  { key: "year", label: "This year" },
-  { key: "all", label: "All time" },
-  { key: "custom", label: "Custom dates" },
+  { key: "day", label: "Day" },
+  { key: "week", label: "Week" },
+  { key: "month", label: "Month" },
+  { key: "year", label: "Year" },
 ];
 
-function parseDay(value: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
-}
-
-/** Date range for a period choice. Custom "to" dates include the whole of that day. */
-export function rangeFor(key: RangeKey, custom: { from: string; to: string }, now: Date): DateRange {
+/**
+ * The current day, week, month or year, from its start up to now.
+ * Weeks start on Monday.
+ */
+export function rangeFor(key: RangeKey, now: Date): DateRange {
   const year = now.getFullYear();
   const month = now.getMonth();
   const day = now.getDate();
   switch (key) {
-    case "30":
-      return { from: new Date(year, month, day - 30), to: null };
-    case "90":
-      return { from: new Date(year, month, day - 90), to: null };
+    case "day":
+      return { from: new Date(year, month, day), to: null };
+    case "week": {
+      const daysSinceMonday = (now.getDay() + 6) % 7;
+      return { from: new Date(year, month, day - daysSinceMonday), to: null };
+    }
     case "month":
       return { from: new Date(year, month, 1), to: null };
-    case "lastMonth":
-      return { from: new Date(year, month - 1, 1), to: new Date(year, month, 1) };
     case "year":
       return { from: new Date(year, 0, 1), to: null };
-    case "custom": {
-      const to = parseDay(custom.to);
-      return {
-        from: parseDay(custom.from),
-        to: to ? new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1) : null,
-      };
-    }
-    default:
-      return { from: null, to: null };
   }
+}
+
+/** Plain description of the period, shown beside the drop-down. */
+export function describeRange(key: RangeKey, range: DateRange): string {
+  if (key === "day") return `Today, ${fmtDate(range.from)}`;
+  return `${fmtDate(range.from)} to today`;
 }

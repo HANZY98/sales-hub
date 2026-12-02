@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { HUB_CONFIG } from "@/config/hub";
 import { buildChecks } from "@/lib/checks";
-import { fmtTime, RANGE_OPTIONS, rangeFor, type RangeKey } from "@/lib/format";
+import { describeRange, fmtTime, RANGE_OPTIONS, rangeFor, type RangeKey } from "@/lib/format";
 import { buildModel, summarise } from "@/lib/logic";
 import type { HubData } from "@/lib/types";
 import { describeError, loadHubData } from "@/lib/zoho";
@@ -21,22 +21,11 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "setup", label: "Setup check" },
 ];
 
-interface Period {
-  key: RangeKey;
-  from: string;
-  to: string;
-}
-
-function Ready({ data, tab, period, setPeriod }: { data: HubData; tab: Tab; period: Period; setPeriod: (period: Period) => void }) {
-  const rangeKey = period.key;
-  const custom = useMemo(() => ({ from: period.from, to: period.to }), [period.from, period.to]);
-
+function Ready({ data, tab, period, setPeriod }: { data: HubData; tab: Tab; period: RangeKey; setPeriod: (period: RangeKey) => void }) {
   const model = useMemo(() => buildModel({ config: HUB_CONFIG, fields: data.fields, records: data.records }), [data]);
   const checks = useMemo(() => buildChecks(data, model, HUB_CONFIG), [data, model]);
-  const summary = useMemo(
-    () => summarise(model, rangeFor(rangeKey, custom, data.loadedAt)),
-    [model, rangeKey, custom, data.loadedAt],
-  );
+  const range = useMemo(() => rangeFor(period, data.loadedAt), [period, data.loadedAt]);
+  const summary = useMemo(() => summarise(model, range), [model, range]);
   const problems = checks.filter((check) => check.level === "problem");
 
   return (
@@ -57,12 +46,8 @@ function Ready({ data, tab, period, setPeriod }: { data: HubData; tab: Tab; peri
       {tab !== "setup" ? (
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-sm font-medium text-charcoal">
-            Leads received
-            <select
-              value={rangeKey}
-              onChange={(event) => setPeriod({ ...period, key: event.target.value as RangeKey })}
-              className={inputClass}
-            >
+            Period
+            <select value={period} onChange={(event) => setPeriod(event.target.value as RangeKey)} className={inputClass}>
               {RANGE_OPTIONS.map((option) => (
                 <option key={option.key} value={option.key}>
                   {option.label}
@@ -70,28 +55,7 @@ function Ready({ data, tab, period, setPeriod }: { data: HubData; tab: Tab; peri
               ))}
             </select>
           </label>
-          {rangeKey === "custom" ? (
-            <>
-              <label className="flex items-center gap-2 text-sm text-body">
-                From
-                <input
-                  type="date"
-                  value={custom.from}
-                  onChange={(event) => setPeriod({ ...period, from: event.target.value })}
-                  className={inputClass}
-                />
-              </label>
-              <label className="flex items-center gap-2 text-sm text-body">
-                To
-                <input
-                  type="date"
-                  value={custom.to}
-                  onChange={(event) => setPeriod({ ...period, to: event.target.value })}
-                  className={inputClass}
-                />
-              </label>
-            </>
-          ) : null}
+          <p className="text-sm text-mute">Leads received: {describeRange(period, range)}</p>
         </div>
       ) : null}
 
@@ -112,7 +76,7 @@ export function SalesHub() {
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [tab, setTab] = useState<Tab>("overview");
   // Kept here so the chosen period survives a refresh.
-  const [period, setPeriod] = useState<Period>({ key: "90", from: "", to: "" });
+  const [period, setPeriod] = useState<RangeKey>("month");
 
   const load = useCallback(() => {
     setStatus({ kind: "loading" });

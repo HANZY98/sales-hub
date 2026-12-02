@@ -189,10 +189,18 @@ describe("report figures", () => {
     expect(summary.open).toBe(2);
   });
 
-  it("includes the whole of the last day in a custom date range", () => {
-    const range = rangeFor("custom", { from: "2026-11-10", to: "2026-11-11" }, new Date(2026, 11, 2));
-    expect(range.from).toEqual(new Date(2026, 10, 10));
-    expect(range.to).toEqual(new Date(2026, 10, 12));
+  it("starts Day, Week, Month and Year at the beginning of the current period", () => {
+    // Wednesday 2 December 2026, mid-afternoon.
+    const now = new Date(2026, 11, 2, 15, 4);
+    expect(rangeFor("day", now)).toEqual({ from: new Date(2026, 11, 2), to: null });
+    expect(rangeFor("week", now)).toEqual({ from: new Date(2026, 10, 30), to: null });
+    expect(rangeFor("month", now)).toEqual({ from: new Date(2026, 11, 1), to: null });
+    expect(rangeFor("year", now)).toEqual({ from: new Date(2026, 0, 1), to: null });
+  });
+
+  it("treats Monday as the first day of the week, including on a Sunday", () => {
+    expect(rangeFor("week", new Date(2026, 10, 30, 9, 0)).from).toEqual(new Date(2026, 10, 30));
+    expect(rangeFor("week", new Date(2026, 11, 6, 23, 0)).from).toEqual(new Date(2026, 10, 30));
   });
 });
 
