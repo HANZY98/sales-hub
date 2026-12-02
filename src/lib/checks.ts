@@ -3,8 +3,8 @@
  * so a wrong layout name or field is visible instead of silently skewing figures.
  */
 import type { HubConfig } from "../config/hub";
-import { fieldLabel, type HubModel } from "./logic";
-import type { HubData } from "./types";
+import { fieldLabel, resolveAccess, type HubModel } from "./logic";
+import type { HubData, Viewer } from "./types";
 
 export type CheckLevel = "ok" | "info" | "warn" | "problem";
 
@@ -18,7 +18,17 @@ function quoted(values: string[]): string {
   return values.map((value) => `"${value}"`).join(", ");
 }
 
-export function buildChecks(data: HubData, model: HubModel, config: HubConfig): Check[] {
+/**
+ * viewer is the signed-in Zoho user, or the made-up user chosen in the preview.
+ * tasksLeftOut lists task owners outside the sales team.
+ */
+export function buildChecks(
+  data: HubData,
+  model: HubModel,
+  config: HubConfig,
+  viewer: Viewer | null,
+  tasksLeftOut: { name: string; tasks: number }[] = [],
+): Check[] {
   const { diagnostics } = model;
   const { totals } = diagnostics;
   const checks: Check[] = [];
@@ -28,13 +38,56 @@ export function buildChecks(data: HubData, model: HubModel, config: HubConfig): 
     checks.push({
       level: "warn",
       title: "Sample data only",
-      detail: "This page was opened outside Zoho, so every lead shown is made up. Nothing here reflects the real CRM.",
+      detail: "This page was opened outside Zoho, so every lead, task and person shown is made up. Nothing here reflects the real CRM.",
+    });
+  } else {
+    checks.push({ level: "ok", title: "Connected to Zoho", detail: "Using your Zoho CRM session." });
+  }
+
+  if (viewer) {
+    checks.push({
+      level: "ok",
+      title: `${data.preview ? "Previewing as" : "Signed in as"} ${viewer.name || viewer.email || "an unnamed user"}`,
+      detail: `Zoho role "${viewer.roleName || "not set"}", profile "${viewer.profileName || "not set"}". ${
+        resolveAccess(viewer, config).reason
+      }`,
+    });
+  } else {
+    checks.push({
+      level: "problem",
+      title: "Zoho did not say who is signed in",
+      detail: "Without it the hub can't tell whose leads and tasks to show, so it shows none.",
+    });
+  }
+
+  if (data.tasksError && data.tasks.length === 0) {
+    checks.push({
+      level: "warn",
+      title: "Tasks could not be loaded",
+      detail: `Zoho returned: ${data.tasksError}. The Tasks tab is empty; lead figures are not affected.`,
+    });
+  } else if (data.tasksTruncated) {
+    checks.push({
+      level: "warn",
+      title: "Not all tasks were loaded",
+      detail: `Loaded the ${count(data.tasks.length)} most recent tasks, then stopped${
+        data.tasksError ? ` (${data.tasksError})` : " at the safety limit"
+      }. Task figures are incomplete.`,
     });
   } else {
     checks.push({
       level: "ok",
-      title: "Connected to Zoho",
-      detail: data.userName ? `Signed in as ${data.userName}.` : "Using your Zoho CRM session.",
+      title: `Loaded ${count(data.tasks.length)} tasks`,
+      detail: `Every record in the ${config.tasks.module} module that your user can see.`,
+    });
+  }
+  if (tasksLeftOut.length > 0) {
+    checks.push({
+      level: "info",
+      title: `${count(tasksLeftOut.reduce((sum, owner) => sum + owner.tasks, 0))} tasks owned by other teams are left out`,
+      detail: `Only tasks owned by someone who owns a sales lead are shown. Left out: ${tasksLeftOut
+        .map((owner) => `${owner.name} (${count(owner.tasks)})`)
+        .join(", ")}.`,
     });
   }
 
@@ -111,6 +164,24 @@ export function buildChecks(data: HubData, model: HubModel, config: HubConfig): 
         detail: `Layouts not treated as sales or admissions: ${quoted(otherLayouts.map((layout) => layout.name))}.`,
       });
     }
+  }
+
+  if (model.leads.length > 0) {
+    const owners = new Map<string, { name: string; leads: number }>();
+    for (const lead of model.leads) {
+      const key = lead.ownerId || lead.owner;
+      const owner = owners.get(key) ?? { name: lead.owner || "No owner", leads: 0 };
+      owner.leads++;
+      owners.set(key, owner);
+    }
+    const list = [...owners.values()].sort((a, b) => b.leads - a.leads);
+    checks.push({
+      level: "info",
+      title: `Sales leads are owned by ${count(list.length)} ${list.length === 1 ? "person" : "people"}`,
+      detail: `${list
+        .map((owner) => `${owner.name} (${count(owner.leads)})`)
+        .join(", ")}. A sales colleague's own view shows the leads where they are the lead owner.`,
+    });
   }
 
   if (data.fields.length === 0) {

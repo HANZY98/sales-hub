@@ -3,7 +3,7 @@
  * layout can be previewed. Every name, email and number here is invented.
  * The shapes match what Zoho returns, so the same code runs in both cases.
  */
-import type { ZohoField, ZohoLayout, ZohoRecord } from "./types";
+import type { Viewer, ZohoField, ZohoLayout, ZohoRecord } from "./types";
 
 const STATES = [
   "Applied - Started Check",
@@ -49,6 +49,28 @@ const COURSES = [
   "HNC General Engineering",
 ];
 const OWNERS = ["Adviser One", "Adviser Two", "Adviser Three"];
+const TASK_SUBJECTS = [
+  "Call back about course fees",
+  "Send course brochure",
+  "Follow up on enquiry",
+  "Check employer funding answer",
+  "Confirm preferred start date",
+  "Second call attempt",
+];
+const OPEN_STATUSES = ["Not Started", "Not Started", "In Progress", "Waiting on someone else"];
+const PRIORITIES = ["High", "Normal", "Normal", "Low"];
+
+/** One made-up user per view, so each can be tried in the preview. */
+const PREVIEW_VIEWERS: Viewer[] = [
+  { id: "U8", name: "Sample Director", email: "director@example.com", roleName: "Sales Director", profileName: "Standard" },
+  ...OWNERS.map((name, index) => ({
+    id: `U${index}`,
+    name,
+    email: `${name.toLowerCase().replace(" ", ".")}@example.com`,
+    roleName: "Sales Colleague",
+    profileName: "Standard",
+  })),
+];
 const FIRST = ["Alex", "Sam", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Jamie", "Avery", "Robin", "Drew", "Quinn"];
 const LAST = ["Sample", "Example", "Tester", "Placeholder", "Demo", "Mockley", "Fakenham", "Specimen"];
 
@@ -72,7 +94,13 @@ function field(apiName: string, label: string, type: string, values?: string[]):
   };
 }
 
-export function buildSampleData(now: Date): { fields: ZohoField[]; layouts: ZohoLayout[]; records: ZohoRecord[] } {
+export function buildSampleData(now: Date): {
+  fields: ZohoField[];
+  layouts: ZohoLayout[];
+  records: ZohoRecord[];
+  tasks: ZohoRecord[];
+  previewViewers: Viewer[];
+} {
   const random = seeded(20261202);
   const pick = <T>(list: T[]): T => list[Math.floor(random() * list.length)];
   const pickSource = () => {
@@ -151,6 +179,7 @@ export function buildSampleData(now: Date): { fields: ZohoField[]; layouts: Zoho
     });
   };
 
+  const firstEnquiries: ZohoRecord[] = [];
   for (let i = 0; i < 260; i++) {
     const source = pickSource();
     const days = Math.floor(random() * 120);
@@ -169,6 +198,7 @@ export function buildSampleData(now: Date): { fields: ZohoField[]; layouts: Zoho
       Created_Time: daysAgo(days),
       Modified_Time: daysAgo(Math.max(0, days - 1)),
     });
+    firstEnquiries.push(lead);
 
     // Older leads have had longer to convert.
     const chance = source.convert * (days > 14 ? 1 : 0.35);
@@ -212,5 +242,40 @@ export function buildSampleData(now: Date): { fields: ZohoField[]; layouts: Zoho
     });
   }
 
-  return { fields, layouts: [infoRequest, sales, admissions], records };
+  // Follow-up tasks, due from twelve days ago to eleven days ahead.
+  const tasks: ZohoRecord[] = [];
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const addTask = (values: Record<string, unknown>, daysFromToday: number, done: boolean) => {
+    const due = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysFromToday);
+    const closed = new Date(Math.min(now.getTime(), due.getTime() + Math.floor(random() * 60_000_000))).toISOString();
+    tasks.push({
+      id: `90000000000${2_000_000 + tasks.length + 1}`,
+      Due_Date: `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}`,
+      Status: done ? "Completed" : pick(OPEN_STATUSES),
+      Priority: pick(PRIORITIES),
+      Closed_Time: done ? closed : null,
+      Created_Time: daysAgo(Math.max(0, 3 - daysFromToday)),
+      ...values,
+    });
+  };
+  for (let k = 0; k < 70; k++) {
+    const lead = pick(firstEnquiries);
+    const daysFromToday = Math.floor(random() * 24) - 12;
+    addTask(
+      {
+        Subject: pick(TASK_SUBJECTS),
+        Owner: lead.Owner,
+        What_Id: { name: lead.Full_Name, id: lead.id },
+        $se_module: "Leads",
+      },
+      daysFromToday,
+      random() < (daysFromToday < 0 ? 0.75 : 0.15),
+    );
+  }
+  // Tasks belonging to another team, as the real CRM will have.
+  for (let m = 0; m < 5; m++) {
+    addTask({ Subject: "Check applicant documents", Owner: { name: "Admissions Team", id: "U9" } }, m - 2, m === 0);
+  }
+
+  return { fields, layouts: [infoRequest, sales, admissions], records, tasks, previewViewers: PREVIEW_VIEWERS };
 }

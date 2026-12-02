@@ -14,6 +14,32 @@ export function Panel({ title, hint, children }: { title: string; hint?: string;
   );
 }
 
+/** One headline figure with a short explanation under it. */
+export function Kpi({ label, value, note, tone }: { label: string; value: string; note: string; tone: string }) {
+  return (
+    <div className="rounded-xl border border-line bg-white p-5">
+      <p className="text-[13px] font-medium text-body">{label}</p>
+      <p className={`mt-2 font-display text-4xl font-extrabold tracking-tight tabular-nums ${tone}`}>{value}</p>
+      <p className="mt-1.5 text-xs text-mute">{note}</p>
+    </div>
+  );
+}
+
+/** A team member's name, as a button when clicking it opens that person's figures. */
+export function PersonName({ name, onPick }: { name: string; onPick?: () => void }) {
+  if (!onPick) return <>{name}</>;
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      title={`Show ${name} on their own`}
+      className="text-left font-medium text-navy underline decoration-mute/60 underline-offset-4 hover:text-brand-strong hover:decoration-brand-strong"
+    >
+      {name}
+    </button>
+  );
+}
+
 export function EmptyNote({ children }: { children: ReactNode }) {
   return <p className="px-5 py-8 text-center text-sm text-mute">{children}</p>;
 }

@@ -4,47 +4,133 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { HUB_CONFIG } from "@/config/hub";
 import { buildChecks } from "@/lib/checks";
 import { describeRange, fmtTime, RANGE_OPTIONS, rangeFor, type RangeKey } from "@/lib/format";
-import { buildModel, summarise } from "@/lib/logic";
-import type { HubData } from "@/lib/types";
+import { buildModel, buildTasks, resolveAccess, salesTeam, summarise, summariseTasks, type Access } from "@/lib/logic";
+import type { HubData, Viewer } from "@/lib/types";
 import { describeError, loadHubData } from "@/lib/zoho";
 import { LeadsView } from "./leads";
 import { Overview } from "./overview";
 import { SetupCheck } from "./setup-check";
+import { TasksView } from "./tasks";
 import { inputClass } from "./ui";
 
 type Status = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; data: HubData };
-type Tab = "overview" | "leads" | "setup";
+type Tab = "overview" | "leads" | "tasks" | "setup";
 
-const TABS: { key: Tab; label: string }[] = [
+/** The Setup check shows company-wide totals, so only the company view gets it. */
+const TABS: { key: Tab; label: string; companyOnly?: boolean }[] = [
   { key: "overview", label: "Overview" },
   { key: "leads", label: "Leads" },
-  { key: "setup", label: "Setup check" },
+  { key: "tasks", label: "Tasks" },
+  { key: "setup", label: "Setup check", companyOnly: true },
 ];
 
-function Ready({ data, tab, period, setPeriod }: { data: HubData; tab: Tab; period: RangeKey; setPeriod: (period: RangeKey) => void }) {
+const WHOLE_COMPANY = "";
+
+function Ready({
+  data,
+  viewer,
+  access,
+  tab,
+  setTab,
+  period,
+  setPeriod,
+  personId,
+  setPersonId,
+  setPreviewAs,
+}: {
+  data: HubData;
+  viewer: Viewer | null;
+  access: Access;
+  tab: Tab;
+  setTab: (tab: Tab) => void;
+  period: RangeKey;
+  setPeriod: (period: RangeKey) => void;
+  personId: string;
+  setPersonId: (id: string) => void;
+  setPreviewAs: (id: string) => void;
+}) {
   const model = useMemo(() => buildModel({ config: HUB_CONFIG, fields: data.fields, records: data.records }), [data]);
-  const checks = useMemo(() => buildChecks(data, model, HUB_CONFIG), [data, model]);
+  const team = useMemo(
+    () => salesTeam(model.leads, buildTasks(data.tasks, HUB_CONFIG, data.loadedAt), viewer),
+    [model, data, viewer],
+  );
+  const { people, tasks } = team;
+  const checks = useMemo(() => buildChecks(data, model, HUB_CONFIG, viewer, team.leftOut), [data, model, viewer, team]);
   const range = useMemo(() => rangeFor(period, data.loadedAt), [period, data.loadedAt]);
-  const summary = useMemo(() => summarise(model, range), [model, range]);
+
+  const company = access.level === "company";
+  // The company view can pick one person; everyone else is fixed to themselves.
+  const picked = company ? (people.find((person) => person.id === personId) ?? null) : null;
+  const ownerId = company ? (picked?.id ?? null) : (viewer?.id ?? "");
+  const whole = company && !picked;
+
+  const summary = useMemo(() => summarise(model, range, ownerId), [model, range, ownerId]);
+  const taskSummary = useMemo(() => summariseTasks(tasks, range, ownerId), [tasks, range, ownerId]);
   const problems = checks.filter((check) => check.level === "problem");
+  const tasksUnavailable = data.tasksError != null && data.tasks.length === 0 ? data.tasksError : null;
+
+  const previewBanner = data.preview ? (
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-lg border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-charcoal">
+      <p>
+        <strong className="font-semibold">Preview with made-up leads, tasks and people.</strong> This page is not connected to
+        Zoho. Open it from its tab in Zoho CRM to see real data.
+      </p>
+      <label className="flex items-center gap-2 font-medium">
+        Preview as
+        <select value={viewer?.id ?? ""} onChange={(event) => setPreviewAs(event.target.value)} className={inputClass}>
+          {data.previewViewers.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name} ({option.roleName})
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  ) : null;
+
+  if (!viewer) {
+    return (
+      <div className="space-y-5">
+        {previewBanner}
+        <div className="mx-auto max-w-lg rounded-xl border border-bad/30 bg-white p-6 text-center" role="alert">
+          <h1 className="font-display text-lg font-bold text-navy">Zoho did not say who is signed in</h1>
+          <p className="mt-2 text-sm">
+            Without that the hub can&apos;t tell whose leads and tasks to show, so it is showing none. Press Refresh; if it keeps
+            happening, tell your CRM administrator.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
-      {data.preview ? (
-        <p className="rounded-lg border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-charcoal">
-          <strong className="font-semibold">Preview with made-up leads.</strong> This page is not connected to Zoho. Open it from
-          its tab in Zoho CRM to see real data.
-        </p>
-      ) : null}
+      {previewBanner}
       {problems.length > 0 && tab !== "setup" ? (
         <p className="rounded-lg border border-bad/30 bg-bad-soft px-4 py-3 text-sm text-bad">
           <strong className="font-semibold">These figures can&apos;t be relied on yet.</strong> {problems[0].title}
-          {problems.length > 1 ? `, and ${problems.length - 1} more` : ""}. See the Setup check tab.
+          {problems.length > 1 ? `, and ${problems.length - 1} more` : ""}.{" "}
+          {company ? "See the Setup check tab." : "Tell your CRM administrator, who can see the detail in the Setup check tab."}
         </p>
       ) : null}
 
       {tab !== "setup" ? (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          {company ? (
+            <label className="flex items-center gap-2 text-sm font-medium text-charcoal">
+              Showing
+              <select value={picked?.id ?? WHOLE_COMPANY} onChange={(event) => setPersonId(event.target.value)} className={inputClass}>
+                <option value={WHOLE_COMPANY}>Whole company</option>
+                {people.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="font-display text-base font-bold text-navy">Your leads and tasks</p>
+          )}
           <label className="flex items-center gap-2 text-sm font-medium text-charcoal">
             Period
             <select value={period} onChange={(event) => setPeriod(event.target.value as RangeKey)} className={inputClass}>
@@ -55,19 +141,44 @@ function Ready({ data, tab, period, setPeriod }: { data: HubData; tab: Tab; peri
               ))}
             </select>
           </label>
-          <p className="text-sm text-mute">Leads received: {describeRange(period, range)}</p>
+          <p className="text-sm text-mute">
+            {tab === "tasks" ? "Tasks completed" : "Leads received"}: {describeRange(period, range)}
+          </p>
         </div>
       ) : null}
 
       {tab === "overview" ? (
         <Overview
           summary={summary}
+          tasks={taskSummary}
+          whole={whole}
+          preview={data.preview}
+          tasksUnavailable={tasksUnavailable != null}
           courseFieldFound={model.diagnostics.courseField != null}
           smallSampleBelow={HUB_CONFIG.smallSampleBelow}
+          onPickPerson={company ? setPersonId : undefined}
+          onShowTasks={() => setTab("tasks")}
         />
       ) : null}
-      {tab === "leads" ? <LeadsView leads={summary.leads} data={data} /> : null}
+      {tab === "leads" ? <LeadsView leads={summary.leads} data={data} showOwner={whole} /> : null}
+      {tab === "tasks" ? (
+        <TasksView
+          summary={taskSummary}
+          whole={whole}
+          preview={data.preview}
+          unavailable={tasksUnavailable}
+          onPickPerson={company ? setPersonId : undefined}
+        />
+      ) : null}
       {tab === "setup" ? <SetupCheck checks={checks} diagnostics={model.diagnostics} /> : null}
+
+      <p className="border-t border-line pt-4 text-xs text-mute">
+        {data.preview ? "Previewing as" : "Signed in as"} {viewer.name || viewer.email}
+        {viewer.roleName ? ` (Zoho role: ${viewer.roleName})` : ""}.{" "}
+        {company
+          ? "You can see the whole company and each team member."
+          : "You see the leads and tasks where you are the owner."}
+      </p>
     </div>
   );
 }
@@ -75,8 +186,10 @@ function Ready({ data, tab, period, setPeriod }: { data: HubData; tab: Tab; peri
 export function SalesHub() {
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [tab, setTab] = useState<Tab>("overview");
-  // Kept here so the chosen period survives a refresh.
+  // Kept here so the choices survive a refresh.
   const [period, setPeriod] = useState<RangeKey>("month");
+  const [personId, setPersonId] = useState(WHOLE_COMPANY);
+  const [previewAs, setPreviewAs] = useState("");
 
   const load = useCallback(() => {
     setStatus({ kind: "loading" });
@@ -90,6 +203,17 @@ export function SalesHub() {
     load();
   }, [load]);
 
+  const data = status.kind === "ready" ? status.data : null;
+  // Inside Zoho the viewer is whoever is signed in. Only the preview can switch.
+  const viewer = !data
+    ? null
+    : data.preview
+      ? (data.previewViewers.find((option) => option.id === previewAs) ?? data.previewViewers[0] ?? null)
+      : data.viewer;
+  const access = useMemo(() => resolveAccess(viewer, HUB_CONFIG), [viewer]);
+  const tabs = TABS.filter((item) => !item.companyOnly || access.level === "company");
+  const activeTab = tabs.some((item) => item.key === tab) ? tab : "overview";
+
   return (
     <div className="min-h-dvh">
       <header className="bg-navy text-white">
@@ -100,10 +224,10 @@ export function SalesHub() {
             <span className="font-display text-lg font-semibold text-brand">Sales Hub</span>
           </div>
           <div className="flex items-center gap-4 text-sm text-white/70">
-            {status.kind === "ready" ? (
+            {data ? (
               <span>
-                Updated {fmtTime(status.data.loadedAt)}
-                {status.data.userName ? ` · ${status.data.userName}` : ""}
+                Updated {fmtTime(data.loadedAt)}
+                {viewer?.name ? ` · ${viewer.name}` : ""}
               </span>
             ) : null}
             <button
@@ -117,14 +241,14 @@ export function SalesHub() {
           </div>
         </div>
         <nav className="mx-auto flex max-w-7xl gap-1 px-6" aria-label="Sales Hub sections">
-          {TABS.map((item) => (
+          {tabs.map((item) => (
             <button
               key={item.key}
               type="button"
-              aria-current={tab === item.key ? "page" : undefined}
+              aria-current={activeTab === item.key ? "page" : undefined}
               onClick={() => setTab(item.key)}
               className={`-mb-px border-b-[3px] px-3 py-2.5 text-sm font-semibold ${
-                tab === item.key ? "border-brand text-white" : "border-transparent text-white/65 hover:text-white"
+                activeTab === item.key ? "border-brand text-white" : "border-transparent text-white/65 hover:text-white"
               }`}
             >
               {item.label}
@@ -136,7 +260,7 @@ export function SalesHub() {
       <main className="mx-auto max-w-7xl px-6 py-6">
         {status.kind === "loading" ? (
           <p className="py-24 text-center text-sm text-mute" role="status">
-            Loading leads…
+            Loading leads and tasks…
           </p>
         ) : null}
         {status.kind === "error" ? (
@@ -152,7 +276,20 @@ export function SalesHub() {
             </button>
           </div>
         ) : null}
-        {status.kind === "ready" ? <Ready data={status.data} tab={tab} period={period} setPeriod={setPeriod} /> : null}
+        {data ? (
+          <Ready
+            data={data}
+            viewer={viewer}
+            access={access}
+            tab={activeTab}
+            setTab={setTab}
+            period={period}
+            setPeriod={setPeriod}
+            personId={personId}
+            setPersonId={setPersonId}
+            setPreviewAs={setPreviewAs}
+          />
+        ) : null}
       </main>
     </div>
   );

@@ -18,9 +18,27 @@ export interface HubConfig {
     state: string | null;
     course: string | null;
   };
+  /**
+   * Who sees the whole company. Everyone else who signs in sees only the leads
+   * and tasks they own, so sales colleagues do not need listing here.
+   */
+  access: {
+    /** Zoho role names that see the whole company (not case-sensitive, partial match). */
+    companyViewRoles: string[];
+    /** Zoho profile names that see the whole company, so an administrator can check every view. */
+    companyViewProfiles: string[];
+    /** Sign-in emails that see the whole company whatever their role. This file is public, so prefer roles. */
+    companyViewEmails: string[];
+  };
+  tasks: {
+    /** CRM module that holds tasks. */
+    module: string;
+    /** Task statuses that mean the task is finished. */
+    completedStatuses: string[];
+  };
   /** Groups with fewer leads than this are tagged "small sample". */
   smallSampleBelow: number;
-  /** Safety limit when loading leads, at 200 leads per page. */
+  /** Safety limit when loading leads or tasks, at 200 records per page. */
   maxPages: number;
 }
 
@@ -41,6 +59,18 @@ export const HUB_CONFIG: HubConfig = {
     state: null,
     // The field labelled "Course", or the closest match.
     course: null,
+  },
+
+  access: {
+    // The Sales Director's Zoho role. Any role with "director" in its name matches.
+    companyViewRoles: ["director"],
+    companyViewProfiles: ["administrator"],
+    companyViewEmails: [],
+  },
+
+  tasks: {
+    module: "Tasks",
+    completedStatuses: ["Completed"],
   },
 
   smallSampleBelow: 5,

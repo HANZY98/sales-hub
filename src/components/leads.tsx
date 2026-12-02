@@ -127,7 +127,7 @@ function LeadDrawer({ lead, data, onClose }: { lead: Lead | null; data: HubData;
             <button
               type="button"
               disabled={data.preview}
-              onClick={() => openInZoho(HUB_CONFIG, lead.id)}
+              onClick={() => openInZoho(HUB_CONFIG.module, lead.id)}
               className="shrink-0 rounded-lg bg-brand-strong px-4 py-2 text-sm font-semibold text-white hover:bg-[#bf3a17] disabled:cursor-not-allowed disabled:bg-line disabled:text-mute"
             >
               {data.preview ? "Open in Zoho (not in preview)" : "Open in Zoho"}
@@ -139,7 +139,7 @@ function LeadDrawer({ lead, data, onClose }: { lead: Lead | null; data: HubData;
   );
 }
 
-export function LeadsView({ leads, data }: { leads: Lead[]; data: HubData }) {
+export function LeadsView({ leads, data, showOwner }: { leads: Lead[]; data: HubData; showOwner: boolean }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | LeadResult>("all");
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -166,7 +166,7 @@ export function LeadsView({ leads, data }: { leads: Lead[]; data: HubData }) {
             setSearch(event.target.value);
             setShown(PAGE_SIZE);
           }}
-          placeholder="Search name, email, source, course or owner"
+          placeholder={showOwner ? "Search name, email, source, course or owner" : "Search name, email, source or course"}
           aria-label="Search leads"
           className={`${inputClass} w-full max-w-sm`}
         />
@@ -204,7 +204,7 @@ export function LeadsView({ leads, data }: { leads: Lead[]; data: HubData }) {
                 <th className="py-2.5 font-medium">Email</th>
                 <th className="py-2.5 font-medium">Source</th>
                 <th className="py-2.5 font-medium">Course</th>
-                <th className="py-2.5 font-medium">Owner</th>
+                {showOwner ? <th className="py-2.5 font-medium">Owner</th> : null}
                 <th className="py-2.5 font-medium">Received</th>
                 <th className="py-2.5 pr-5 font-medium">Result</th>
               </tr>
@@ -226,7 +226,7 @@ export function LeadsView({ leads, data }: { leads: Lead[]; data: HubData }) {
                   <td className="max-w-[16rem] truncate py-2.5 pr-3" title={lead.course}>
                     {lead.course || "–"}
                   </td>
-                  <td className="py-2.5 pr-3">{lead.owner || "–"}</td>
+                  {showOwner ? <td className="py-2.5 pr-3">{lead.owner || "–"}</td> : null}
                   <td className="py-2.5 pr-3 whitespace-nowrap tabular-nums">{fmtDate(lead.created)}</td>
                   <td className="py-2.5 pr-5">
                     <ResultBadge result={lead.result} />

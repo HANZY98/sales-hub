@@ -1,19 +1,22 @@
 import { num, pct } from "@/lib/format";
-import type { GroupStat, Summary } from "@/lib/logic";
-import { Bar, EmptyNote, Panel } from "./ui";
+import type { GroupStat, Summary, TaskSummary } from "@/lib/logic";
+import { TaskTable, TeamTasksTable } from "./tasks";
+import { Bar, EmptyNote, Kpi, Panel, PersonName } from "./ui";
 
-function Kpi({ label, value, note, tone }: { label: string; value: string; note: string; tone: string }) {
-  return (
-    <div className="rounded-xl border border-line bg-white p-5">
-      <p className="text-[13px] font-medium text-body">{label}</p>
-      <p className={`mt-2 font-display text-4xl font-extrabold tracking-tight tabular-nums ${tone}`}>{value}</p>
-      <p className="mt-1.5 text-xs text-mute">{note}</p>
-    </div>
-  );
-}
+const TASKS_ON_OVERVIEW = 6;
 
 /** Groups ranked best to worst by conversion rate, with lead counts alongside. */
-function RankTable({ nameHeader, rows, smallSampleBelow }: { nameHeader: string; rows: GroupStat[]; smallSampleBelow: number }) {
+function RankTable({
+  nameHeader,
+  rows,
+  smallSampleBelow,
+  onPick,
+}: {
+  nameHeader: string;
+  rows: (GroupStat & { id?: string })[];
+  smallSampleBelow: number;
+  onPick?: (id: string) => void;
+}) {
   if (rows.length === 0) return <EmptyNote>No leads were received in this period.</EmptyNote>;
   const topRate = Math.max(...rows.map((row) => row.rate));
   return (
@@ -29,10 +32,10 @@ function RankTable({ nameHeader, rows, smallSampleBelow }: { nameHeader: string;
       </thead>
       <tbody>
         {rows.map((row, index) => (
-          <tr key={row.key} className="border-b border-line last:border-0">
+          <tr key={row.id || row.key} className="border-b border-line last:border-0">
             <td className="py-3 pl-5 text-mute tabular-nums">{index + 1}</td>
             <td className="py-3 pr-3 font-medium text-navy">
-              {row.key}
+              <PersonName name={row.key} onPick={onPick && row.id ? () => onPick(row.id!) : undefined} />
               {row.leads < smallSampleBelow ? (
                 <span className="ml-2 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium text-mute">small sample</span>
               ) : null}
@@ -52,16 +55,84 @@ function RankTable({ nameHeader, rows, smallSampleBelow }: { nameHeader: string;
   );
 }
 
+function tasksHint(tasks: TaskSummary): string {
+  return `${num(tasks.overdue)} overdue · ${num(tasks.today)} due today · ${num(tasks.open)} open`;
+}
+
 export function Overview({
   summary,
+  tasks,
+  whole,
+  preview,
+  tasksUnavailable,
   courseFieldFound,
   smallSampleBelow,
+  onPickPerson,
+  onShowTasks,
 }: {
   summary: Summary;
+  tasks: TaskSummary;
+  /** True when showing the whole company rather than one person. */
+  whole: boolean;
+  preview: boolean;
+  tasksUnavailable: boolean;
   courseFieldFound: boolean;
   smallSampleBelow: number;
+  onPickPerson?: (id: string) => void;
+  onShowTasks: () => void;
 }) {
   const topCourse = Math.max(1, ...summary.byCourse.map((course) => course.conversions));
+
+  const sources = (
+    <Panel title="Lead sources" hint="Best to worst by conversion rate">
+      <RankTable nameHeader="Source" rows={summary.bySource} smallSampleBelow={smallSampleBelow} />
+    </Panel>
+  );
+
+  const courses = (
+    <Panel title="Conversions by course" hint="Course taken from the application">
+      {!courseFieldFound ? (
+        <EmptyNote>No course field was found in the CRM.</EmptyNote>
+      ) : summary.byCourse.length === 0 ? (
+        <EmptyNote>No conversions in this period.</EmptyNote>
+      ) : (
+        <ul className="divide-y divide-line">
+          {summary.byCourse.map((course) => (
+            <li key={course.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_3rem] items-center gap-4 px-5 py-3 text-sm">
+              <span className="truncate font-medium text-navy" title={course.key}>
+                {course.key}
+              </span>
+              <Bar share={course.conversions / topCourse} tone="good" />
+              <span className="text-right font-semibold text-navy tabular-nums">{num(course.conversions)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+
+  const taskPanel = (
+    <Panel title={whole ? "Tasks by team member" : "Tasks"} hint={tasksUnavailable ? undefined : tasksHint(tasks)}>
+      {tasksUnavailable ? (
+        <EmptyNote>Tasks could not be loaded from Zoho.</EmptyNote>
+      ) : whole ? (
+        <TeamTasksTable rows={tasks.byOwner} onPick={onPickPerson} />
+      ) : tasks.openTasks.length === 0 ? (
+        <EmptyNote>No open tasks.</EmptyNote>
+      ) : (
+        <div className="overflow-x-auto">
+          <TaskTable tasks={tasks.openTasks.slice(0, TASKS_ON_OVERVIEW)} showOwner={false} preview={preview} />
+        </div>
+      )}
+      {!tasksUnavailable && (whole || tasks.openTasks.length > 0) ? (
+        <div className="border-t border-line px-5 py-3">
+          <button type="button" onClick={onShowTasks} className="text-sm font-semibold text-brand-strong hover:underline">
+            {whole ? "See every task" : `See all ${num(tasks.open)} open tasks`}
+          </button>
+        </div>
+      ) : null}
+    </Panel>
+  );
 
   return (
     <div className="space-y-5">
@@ -86,38 +157,32 @@ export function Overview({
         <Kpi label="Still open" value={num(summary.open)} note="Not converted yet" tone="text-navy" />
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <Panel title="Lead sources" hint="Best to worst by conversion rate">
-          <RankTable nameHeader="Source" rows={summary.bySource} smallSampleBelow={smallSampleBelow} />
-        </Panel>
-        <Panel title="Team" hint="By lead owner">
-          <RankTable nameHeader="Team member" rows={summary.byOwner} smallSampleBelow={smallSampleBelow} />
-        </Panel>
-      </div>
-
-      <Panel title="Conversions by course" hint="Course taken from the application">
-        {!courseFieldFound ? (
-          <EmptyNote>No course field was found in the CRM. See the Setup check tab.</EmptyNote>
-        ) : summary.byCourse.length === 0 ? (
-          <EmptyNote>No conversions in this period.</EmptyNote>
-        ) : (
-          <ul className="divide-y divide-line">
-            {summary.byCourse.map((course) => (
-              <li key={course.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_3rem] items-center gap-4 px-5 py-3 text-sm">
-                <span className="truncate font-medium text-navy" title={course.key}>
-                  {course.key}
-                </span>
-                <Bar share={course.conversions / topCourse} tone="good" />
-                <span className="text-right font-semibold text-navy tabular-nums">{num(course.conversions)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
+      {whole ? (
+        <>
+          <div className="grid gap-5 xl:grid-cols-2">
+            {sources}
+            <Panel title="Team ranked" hint="By lead owner, best conversion rate first">
+              <RankTable nameHeader="Team member" rows={summary.byOwner} smallSampleBelow={smallSampleBelow} onPick={onPickPerson} />
+            </Panel>
+          </div>
+          <div className="grid gap-5 xl:grid-cols-2">
+            {courses}
+            {taskPanel}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="grid gap-5 xl:grid-cols-2">
+            {sources}
+            {courses}
+          </div>
+          {taskPanel}
+        </>
+      )}
 
       <p className="text-xs text-mute">
-        Figures follow the leads received in the chosen period and show how many of them have converted so far. Reasons for
-        lost leads and follow-up activity are not part of this version.
+        Lead figures follow the leads received in the chosen period and show how many of them have converted so far. Task
+        figures are as things stand now. Reasons for lost leads are not part of this version.
       </p>
     </div>
   );

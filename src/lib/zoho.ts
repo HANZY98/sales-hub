@@ -1,13 +1,15 @@
 /**
- * Loads leads, fields and layouts. Read-only: this file only calls Zoho's
- * "get" functions and never creates, edits or deletes anything in the CRM.
+ * Loads leads, tasks, fields and layouts, and who is signed in. Read-only: this
+ * file only calls Zoho's "get" functions and never creates, edits or deletes
+ * anything in the CRM.
  *
- * Inside Zoho it uses the signed-in user's own session. Opened directly in a
- * browser it shows clearly labelled sample data instead.
+ * Inside Zoho it uses the signed-in user's own session, so there is no separate
+ * Sales Hub login and it can only load what that user is allowed to see.
+ * Opened directly in a browser it shows clearly labelled sample data instead.
  */
 import type { HubConfig } from "../config/hub";
 import { buildSampleData } from "./demo";
-import type { HubData, ZohoField, ZohoLayout, ZohoRecord } from "./types";
+import type { HubData, Viewer, ZohoField, ZohoLayout, ZohoRecord } from "./types";
 
 const SDK_URL = "https://live.zwidgets.com/js-sdk/1.5/ZohoEmbededAppSDK.min.js";
 const PER_PAGE = 200;
@@ -23,6 +25,14 @@ export interface PageResponse {
   info?: { more_records?: boolean; next_page_token?: string | null };
 }
 
+export interface ZohoUser {
+  id?: string | number;
+  full_name?: string;
+  email?: string;
+  role?: { name?: string } | null;
+  profile?: { name?: string } | null;
+}
+
 interface ZohoSdk {
   embeddedApp: {
     on(event: string, handler: (data: unknown) => void): void;
@@ -33,7 +43,7 @@ interface ZohoSdk {
       getFields(request: { Entity: string }): Promise<{ fields?: ZohoField[] }>;
       getLayouts(request: { Entity: string }): Promise<{ layouts?: ZohoLayout[] }>;
     };
-    CONFIG: { getCurrentUser(): Promise<{ users?: { full_name?: string }[] }> };
+    CONFIG: { getCurrentUser(): Promise<{ users?: ZohoUser[] }> };
     API: { getAllRecords(request: Record<string, unknown>): Promise<PageResponse> };
     UI: { Record: { open(request: { Entity: string; RecordID: string }): Promise<unknown> } };
   };
@@ -155,28 +165,50 @@ function optional<T>(promise: Promise<T>): Promise<T | null> {
   );
 }
 
+/** The signed-in user as the hub needs it, or null when Zoho gave no user id. */
+export function toViewer(user: ZohoUser | null | undefined): Viewer | null {
+  if (!user || user.id == null || user.id === "") return null;
+  return {
+    id: String(user.id),
+    name: user.full_name ?? "",
+    email: user.email ?? "",
+    roleName: user.role?.name ?? "",
+    profileName: user.profile?.name ?? "",
+  };
+}
+
 export async function loadHubData(config: HubConfig): Promise<HubData> {
   if (isPreview()) {
     return {
       preview: true,
       ...buildSampleData(new Date()),
-      userName: "",
+      viewer: null,
       truncated: false,
       loadError: null,
+      tasksTruncated: false,
+      tasksError: null,
       loadedAt: new Date(),
     };
   }
 
   const sdk = await connect(15000);
-  const entity = config.module;
-  const [fields, layouts, user, loaded] = await Promise.all([
-    optional(sdk.CRM.META.getFields({ Entity: entity })),
-    optional(sdk.CRM.META.getLayouts({ Entity: entity })),
-    optional(sdk.CRM.CONFIG.getCurrentUser()),
+  const allRecords = (entity: string) =>
     fetchAllRecords(
       (params) => sdk.CRM.API.getAllRecords({ Entity: entity, sort_by: "Created_Time", sort_order: "desc", ...params }),
       config.maxPages,
-    ),
+    );
+
+  const [fields, layouts, user, loaded, tasks] = await Promise.all([
+    optional(sdk.CRM.META.getFields({ Entity: config.module })),
+    optional(sdk.CRM.META.getLayouts({ Entity: config.module })),
+    optional(sdk.CRM.CONFIG.getCurrentUser()),
+    allRecords(config.module),
+    // Lead figures still work if tasks can't be read, so a failure here is reported rather than fatal.
+    allRecords(config.tasks.module).catch((error: unknown) => ({
+      records: [] as ZohoRecord[],
+      truncated: false,
+      error: describeError(error),
+    })),
   ]);
 
   return {
@@ -184,14 +216,18 @@ export async function loadHubData(config: HubConfig): Promise<HubData> {
     fields: fields?.fields ?? [],
     layouts: layouts?.layouts ?? [],
     records: loaded.records,
-    userName: user?.users?.[0]?.full_name ?? "",
+    tasks: tasks.records,
+    viewer: toViewer(user?.users?.[0]),
+    previewViewers: [],
     truncated: loaded.truncated,
     loadError: loaded.error,
+    tasksTruncated: tasks.truncated,
+    tasksError: tasks.error,
     loadedAt: new Date(),
   };
 }
 
-/** Opens the lead's normal record page in Zoho CRM. */
-export function openInZoho(config: HubConfig, recordId: string): void {
-  void window.ZOHO?.CRM.UI.Record.open({ Entity: config.module, RecordID: recordId });
+/** Opens a record's normal page in Zoho CRM. */
+export function openInZoho(entity: string, recordId: string): void {
+  void window.ZOHO?.CRM.UI.Record.open({ Entity: entity, RecordID: recordId });
 }

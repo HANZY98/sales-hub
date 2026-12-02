@@ -4,7 +4,7 @@
  * can be tested on its own.
  */
 import type { HubConfig } from "../config/hub";
-import type { ZohoField, ZohoRecord } from "./types";
+import type { Viewer, ZohoField, ZohoRecord } from "./types";
 
 export type LeadResult = "converted" | "duplicate" | "open";
 export type LayoutKind = "sales" | "admissions" | "other" | "unknown";
@@ -15,6 +15,8 @@ export interface Lead {
   email: string;
   source: string;
   owner: string;
+  /** Zoho user id of the lead owner, or "" when Zoho did not give one. */
+  ownerId: string;
   course: string;
   created: Date | null;
   layoutName: string;
@@ -73,8 +75,63 @@ export interface Summary {
   open: number;
   rate: number;
   bySource: GroupStat[];
-  byOwner: GroupStat[];
+  byOwner: OwnerStat[];
   byCourse: { key: string; conversions: number }[];
+}
+
+/** A team member's figures. id is their Zoho user id, or "" when unknown. */
+export interface OwnerStat extends GroupStat {
+  id: string;
+}
+
+/** "company" sees everyone's leads and tasks; "own" sees only what they own. */
+export type AccessLevel = "company" | "own";
+
+export interface Access {
+  level: AccessLevel;
+  /** Plain sentence saying why this view was chosen. */
+  reason: string;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+}
+
+export type TaskState = "overdue" | "today" | "upcoming" | "undated" | "done";
+
+export interface Task {
+  id: string;
+  subject: string;
+  owner: string;
+  ownerId: string;
+  /** Due date at local midnight. */
+  due: Date | null;
+  status: string;
+  priority: string;
+  /** Name of the lead or other record the task is about. */
+  relatedTo: string;
+  closed: Date | null;
+  state: TaskState;
+}
+
+export interface TaskCounts {
+  open: number;
+  overdue: number;
+  today: number;
+  /** Tasks finished inside the chosen period. */
+  completed: number;
+}
+
+export interface OwnerTaskStat extends TaskCounts {
+  id: string;
+  key: string;
+}
+
+export interface TaskSummary extends TaskCounts {
+  openTasks: Task[];
+  completedTasks: Task[];
+  byOwner: OwnerTaskStat[];
 }
 
 /** Lowercase with spacing and punctuation removed, for comparing names. */
@@ -183,6 +240,49 @@ export function classifyLayout(name: string, config: HubConfig): LayoutKind {
   return "other";
 }
 
+/** Reads a Zoho lookup value such as Owner: {name, id}. */
+function lookupOf(value: unknown): Person {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const object = value as Record<string, unknown>;
+    return { id: object.id != null ? String(object.id) : "", name: object.name != null ? String(object.name) : "" };
+  }
+  return { id: "", name: plainValue(value) };
+}
+
+function includesAny(value: string, patterns: string[]): string | null {
+  const lower = value.toLowerCase();
+  return patterns.find((pattern) => pattern.trim() !== "" && lower.includes(pattern.trim().toLowerCase())) ?? null;
+}
+
+/**
+ * Decides which view the signed-in person gets. Anyone not matched by the
+ * company-view settings sees only their own leads and tasks, and so does
+ * anyone Zoho could not identify.
+ */
+export function resolveAccess(viewer: Viewer | null, config: HubConfig): Access {
+  if (!viewer || !viewer.id) return { level: "own", reason: "Zoho did not say who is signed in." };
+  const rules = config.access;
+
+  const email = normEmail(viewer.email);
+  if (email && rules.companyViewEmails.some((entry) => normEmail(entry) === email)) {
+    return { level: "company", reason: "Company view: this email is listed for it in the hub settings." };
+  }
+  const role = includesAny(viewer.roleName, rules.companyViewRoles);
+  if (role) {
+    return { level: "company", reason: `Company view: the Zoho role "${viewer.roleName}" contains "${role}".` };
+  }
+  const profile = includesAny(viewer.profileName, rules.companyViewProfiles);
+  if (profile) {
+    return { level: "company", reason: `Company view: the Zoho profile "${viewer.profileName}" contains "${profile}".` };
+  }
+  return {
+    level: "own",
+    reason: `Own view: the Zoho role "${viewer.roleName || "not set"}" and profile "${
+      viewer.profileName || "not set"
+    }" are not set up for the company view.`,
+  };
+}
+
 function recordName(record: ZohoRecord): string {
   const full = record.Full_Name || [record.First_Name, record.Last_Name].filter(Boolean).join(" ");
   return String(full || "").trim() || "(no name)";
@@ -257,12 +357,14 @@ export function buildModel(input: { config: HubConfig; fields: ZohoField[]; reco
     const course = courseApi ? plainValue(record[courseApi]) : "";
 
     if (kind === "sales") {
+      const owner = lookupOf(record.Owner);
       salesLeads.push({
         id: String(record.id),
         name: recordName(record),
         email,
         source: plainValue(record[names.source]),
-        owner: plainValue(record.Owner),
+        owner: owner.name,
+        ownerId: owner.id,
         course,
         created: toDate(record.Created_Time),
         layoutName,
@@ -365,6 +467,13 @@ export function inRange(date: Date | null, range: DateRange): boolean {
   return true;
 }
 
+/** Best conversion rate first, then most leads, then name. */
+function ranked<T extends GroupStat>(groups: Iterable<T>): T[] {
+  return [...groups]
+    .map((group) => ({ ...group, rate: group.leads ? group.conversions / group.leads : 0 }))
+    .sort((a, b) => b.rate - a.rate || b.leads - a.leads || a.key.localeCompare(b.key));
+}
+
 function groupStats(leads: Lead[], keyOf: (lead: Lead) => string): GroupStat[] {
   const groups = new Map<string, GroupStat>();
   for (const lead of leads) {
@@ -374,14 +483,31 @@ function groupStats(leads: Lead[], keyOf: (lead: Lead) => string): GroupStat[] {
     if (lead.result === "converted") group.conversions++;
     groups.set(key, group);
   }
-  return [...groups.values()]
-    .map((group) => ({ ...group, rate: group.leads ? group.conversions / group.leads : 0 }))
-    .sort((a, b) => b.rate - a.rate || b.leads - a.leads || a.key.localeCompare(b.key));
+  return ranked(groups.values());
 }
 
-/** Report figures for the sales leads received in the date range. */
-export function summarise(model: HubModel, range: DateRange): Summary {
-  const leads = model.leads.filter((lead) => inRange(lead.created, range));
+/** Grouped by the owner's Zoho user id, so two people with the same name stay separate. */
+function ownerStats(leads: Lead[]): OwnerStat[] {
+  const groups = new Map<string, OwnerStat>();
+  for (const lead of leads) {
+    const key = lead.owner || "Not set";
+    const groupId = lead.ownerId || `name:${key}`;
+    const group = groups.get(groupId) ?? { id: lead.ownerId, key, leads: 0, conversions: 0, rate: 0 };
+    group.leads++;
+    if (lead.result === "converted") group.conversions++;
+    groups.set(groupId, group);
+  }
+  return ranked(groups.values());
+}
+
+/**
+ * Report figures for the sales leads received in the date range. With an
+ * ownerId, only the leads that person owns are counted.
+ */
+export function summarise(model: HubModel, range: DateRange, ownerId: string | null = null): Summary {
+  const leads = model.leads.filter(
+    (lead) => (ownerId == null || lead.ownerId === ownerId) && inRange(lead.created, range),
+  );
   const converted = leads.filter((lead) => lead.result === "converted");
 
   const courses = new Map<string, number>();
@@ -398,9 +524,135 @@ export function summarise(model: HubModel, range: DateRange): Summary {
     open: leads.filter((lead) => lead.result === "open").length,
     rate: leads.length ? converted.length / leads.length : 0,
     bySource: groupStats(leads, (lead) => lead.source),
-    byOwner: groupStats(leads, (lead) => lead.owner),
+    byOwner: ownerStats(leads),
     byCourse: [...courses.entries()]
       .map(([key, count]) => ({ key, conversions: count }))
       .sort((a, b) => b.conversions - a.conversions || a.key.localeCompare(b.key)),
+  };
+}
+
+/** A date-only value such as "2026-12-02", read as that day in local time. */
+function toLocalDay(value: unknown): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value ?? ""));
+  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
+}
+
+const TASK_ORDER: Record<TaskState, number> = { overdue: 0, today: 1, upcoming: 2, undated: 3, done: 4 };
+
+/** Turns Zoho task records into tasks, marked overdue, due today, upcoming or done as of now. */
+export function buildTasks(records: ZohoRecord[], config: HubConfig, now: Date): Task[] {
+  const doneStatuses = new Set(config.tasks.completedStatuses.map(norm));
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+  return records.map((record) => {
+    const owner = lookupOf(record.Owner);
+    const status = plainValue(record.Status);
+    const due = toLocalDay(record.Due_Date);
+    const done = doneStatuses.has(norm(status));
+
+    let state: TaskState;
+    if (done) state = "done";
+    else if (!due) state = "undated";
+    else if (due.getTime() < today) state = "overdue";
+    else if (due.getTime() === today) state = "today";
+    else state = "upcoming";
+
+    return {
+      id: String(record.id),
+      subject: plainValue(record.Subject) || "(no subject)",
+      owner: owner.name,
+      ownerId: owner.id,
+      due,
+      status,
+      priority: plainValue(record.Priority),
+      relatedTo: lookupOf(record.What_Id).name || lookupOf(record.Who_Id).name,
+      closed: done ? (toDate(record.Closed_Time) ?? toDate(record.Modified_Time)) : null,
+      state,
+    };
+  });
+}
+
+/**
+ * Task figures. Open, overdue and due today are as of now; completed counts
+ * the tasks finished inside the date range. With an ownerId, only that
+ * person's tasks are counted.
+ */
+export function summariseTasks(tasks: Task[], range: DateRange, ownerId: string | null = null): TaskSummary {
+  const scoped = tasks.filter((task) => ownerId == null || task.ownerId === ownerId);
+  const openTasks = scoped
+    .filter((task) => task.state !== "done")
+    .sort(
+      (a, b) =>
+        TASK_ORDER[a.state] - TASK_ORDER[b.state] ||
+        (a.due?.getTime() ?? 0) - (b.due?.getTime() ?? 0) ||
+        a.subject.localeCompare(b.subject),
+    );
+  const completedTasks = scoped
+    .filter((task) => task.state === "done" && inRange(task.closed, range))
+    .sort((a, b) => (b.closed?.getTime() ?? 0) - (a.closed?.getTime() ?? 0));
+
+  const owners = new Map<string, OwnerTaskStat>();
+  for (const task of [...openTasks, ...completedTasks]) {
+    const key = task.owner || "Not set";
+    const groupId = task.ownerId || `name:${key}`;
+    const group = owners.get(groupId) ?? { id: task.ownerId, key, open: 0, overdue: 0, today: 0, completed: 0 };
+    if (task.state === "done") group.completed++;
+    else group.open++;
+    if (task.state === "overdue") group.overdue++;
+    if (task.state === "today") group.today++;
+    owners.set(groupId, group);
+  }
+
+  return {
+    open: openTasks.length,
+    overdue: openTasks.filter((task) => task.state === "overdue").length,
+    today: openTasks.filter((task) => task.state === "today").length,
+    completed: completedTasks.length,
+    openTasks,
+    completedTasks,
+    byOwner: [...owners.values()].sort((a, b) => b.overdue - a.overdue || b.open - a.open || a.key.localeCompare(b.key)),
+  };
+}
+
+export interface SalesTeam {
+  /** The individuals the company view can look at. */
+  people: Person[];
+  /** Tasks owned by those people. */
+  tasks: Task[];
+  /** Task owners outside the sales team, whose tasks are not shown. */
+  leftOut: { name: string; tasks: number }[];
+}
+
+/**
+ * The sales team is everyone who owns a sales lead, plus the signed-in person
+ * when they own tasks. The CRM's Tasks module is shared with other teams, so
+ * tasks owned by anyone else are left out and reported.
+ */
+export function salesTeam(leads: Lead[], tasks: Task[], viewer: Person | null): SalesTeam {
+  const members = new Map<string, string>();
+  for (const lead of leads) {
+    if (lead.ownerId && !members.has(lead.ownerId)) members.set(lead.ownerId, lead.owner || "(no name)");
+  }
+  if (viewer?.id && !members.has(viewer.id) && tasks.some((task) => task.ownerId === viewer.id)) {
+    members.set(viewer.id, viewer.name || "(no name)");
+  }
+
+  const leftOut = new Map<string, { name: string; tasks: number }>();
+  const teamTasks: Task[] = [];
+  for (const task of tasks) {
+    if (members.has(task.ownerId)) {
+      teamTasks.push(task);
+      continue;
+    }
+    const key = task.ownerId || `name:${task.owner}`;
+    const entry = leftOut.get(key) ?? { name: task.owner || "No owner", tasks: 0 };
+    entry.tasks++;
+    leftOut.set(key, entry);
+  }
+
+  return {
+    people: [...members.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+    tasks: teamTasks,
+    leftOut: [...leftOut.values()].sort((a, b) => b.tasks - a.tasks || a.name.localeCompare(b.name)),
   };
 }

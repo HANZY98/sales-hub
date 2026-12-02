@@ -3,8 +3,18 @@ import { HUB_CONFIG, type HubConfig } from "../config/hub";
 import { buildChecks } from "./checks";
 import { buildSampleData } from "./demo";
 import { rangeFor } from "./format";
-import { buildModel, detectCourseField, detectStateField, summarise } from "./logic";
-import type { HubData, ZohoField, ZohoRecord } from "./types";
+import {
+  buildModel,
+  buildTasks,
+  detectCourseField,
+  detectStateField,
+  resolveAccess,
+  salesTeam,
+  summarise,
+  summariseTasks,
+} from "./logic";
+import type { HubData, Viewer, ZohoField, ZohoRecord } from "./types";
+import { toViewer } from "./zoho";
 
 const STATE_FIELD: ZohoField = {
   api_name: "Lead_Status",
@@ -204,16 +214,165 @@ describe("report figures", () => {
   });
 });
 
+function viewer(values: Partial<Viewer>): Viewer {
+  return { id: "U1", name: "Test User", email: "test.user@example.com", roleName: "", profileName: "Standard", ...values };
+}
+
+describe("who sees what", () => {
+  it("gives the Sales Director the company view and sales colleagues their own view", () => {
+    expect(resolveAccess(viewer({ roleName: "Sales Director" }), HUB_CONFIG).level).toBe("company");
+    expect(resolveAccess(viewer({ roleName: "Sales Colleague" }), HUB_CONFIG).level).toBe("own");
+    expect(resolveAccess(viewer({ roleName: "Sales colleague" }), HUB_CONFIG).level).toBe("own");
+  });
+
+  it("gives a CRM administrator the company view so every view can be checked", () => {
+    expect(resolveAccess(viewer({ roleName: "CEO", profileName: "Administrator" }), HUB_CONFIG).level).toBe("company");
+  });
+
+  it("falls back to the own view for unknown roles and when Zoho names no user", () => {
+    expect(resolveAccess(viewer({ roleName: "Admissions Officer" }), HUB_CONFIG).level).toBe("own");
+    expect(resolveAccess(viewer({ roleName: "" }), HUB_CONFIG).level).toBe("own");
+    expect(resolveAccess(null, HUB_CONFIG).level).toBe("own");
+    expect(resolveAccess(viewer({ id: "", roleName: "Sales Director" }), HUB_CONFIG).level).toBe("own");
+  });
+
+  it("can give the company view to a listed email, ignoring capitals", () => {
+    const config = { ...HUB_CONFIG, access: { ...HUB_CONFIG.access, companyViewEmails: ["Someone@Example.com"] } };
+    expect(resolveAccess(viewer({ email: "someone@example.com", roleName: "Sales Colleague" }), config).level).toBe("company");
+  });
+
+  it("reads the signed-in user from Zoho, and treats a user without an id as unknown", () => {
+    expect(
+      toViewer({ id: 123, full_name: "Jo Example", email: "jo@example.com", role: { name: "Sales Colleague" }, profile: { name: "Standard" } }),
+    ).toEqual({ id: "123", name: "Jo Example", email: "jo@example.com", roleName: "Sales Colleague", profileName: "Standard" });
+    expect(toViewer({ full_name: "No Id" })).toBeNull();
+    expect(toViewer(undefined)).toBeNull();
+  });
+
+  const records = [
+    infoRequest({ Email: "a@example.com", Owner: { name: "Ann", id: "U1" }, Created_Time: "2026-11-10T10:00:00Z" }),
+    infoRequest({ Email: "b@example.com", Owner: { name: "Ann", id: "U1" }, Created_Time: "2026-11-11T10:00:00Z" }),
+    infoRequest({ Email: "c@example.com", Owner: { name: "Bob", id: "U2" }, Created_Time: "2026-11-12T10:00:00Z" }),
+    applicant({ Email: "a@example.com", Owner: { name: "Admissions", id: "U9" }, Lead_Status: "Totara Setting Up" }),
+    applicant({ Email: "c@example.com", Owner: { name: "Admissions", id: "U9" }, Lead_Status: "Totara Setting Up" }),
+  ];
+  const everything = { from: null, to: null };
+
+  it("counts only a person's own leads in their view", () => {
+    const built = model(records);
+    const ann = summarise(built, everything, "U1");
+    expect(ann.leads.map((entry) => entry.email).sort()).toEqual(["a@example.com", "b@example.com"]);
+    expect(ann).toMatchObject({ total: 2, conversions: 1, rate: 0.5 });
+    expect(ann.byOwner.map((group) => group.key)).toEqual(["Ann"]);
+    expect(summarise(built, everything, "U2")).toMatchObject({ total: 1, conversions: 1, rate: 1 });
+  });
+
+  it("shows nothing to someone who owns no leads", () => {
+    expect(summarise(model(records), everything, "U404")).toMatchObject({ total: 0, conversions: 0, rate: 0 });
+  });
+
+  it("ranks the team with each person's id in the company view", () => {
+    expect(summarise(model(records), everything).byOwner).toEqual([
+      { id: "U2", key: "Bob", leads: 1, conversions: 1, rate: 1 },
+      { id: "U1", key: "Ann", leads: 2, conversions: 1, rate: 0.5 },
+    ]);
+  });
+
+  it("keeps two owners with the same name apart", () => {
+    const built = model([
+      infoRequest({ Email: "a@example.com", Owner: { name: "Sam", id: "U1" } }),
+      infoRequest({ Email: "b@example.com", Owner: { name: "Sam", id: "U2" } }),
+    ]);
+    expect(summarise(built, everything).byOwner.map((group) => group.id).sort()).toEqual(["U1", "U2"]);
+  });
+});
+
+describe("tasks", () => {
+  // Wednesday 2 December 2026, mid-afternoon.
+  const now = new Date(2026, 11, 2, 15, 4);
+  const records: ZohoRecord[] = [
+    { id: "1", Subject: "Call back", Due_Date: "2026-12-01", Status: "Not Started", Owner: { name: "Ann", id: "U1" }, What_Id: { name: "Jo Example", id: "9" } },
+    { id: "2", Subject: "Send brochure", Due_Date: "2026-12-02", Status: "In Progress", Owner: { name: "Ann", id: "U1" } },
+    { id: "3", Subject: "Follow up", Due_Date: "2026-12-05", Status: "Not Started", Owner: { name: "Bob", id: "U2" } },
+    { id: "4", Subject: "No date", Status: "Deferred", Owner: { name: "Bob", id: "U2" } },
+    { id: "5", Subject: "Done this month", Due_Date: "2026-11-28", Status: "Completed", Closed_Time: "2026-12-01T10:00:00", Owner: { name: "Ann", id: "U1" } },
+    { id: "6", Subject: "Done last month", Due_Date: "2026-11-10", Status: "Completed", Closed_Time: "2026-11-10T10:00:00", Owner: { name: "Bob", id: "U2" } },
+  ];
+  const tasks = buildTasks(records, HUB_CONFIG, now);
+  const december = rangeFor("month", now);
+
+  it("marks each task overdue, due today, upcoming, undated or done as of now", () => {
+    expect(tasks.map((task) => task.state)).toEqual(["overdue", "today", "upcoming", "undated", "done", "done"]);
+    expect(tasks[0].relatedTo).toBe("Jo Example");
+    expect(tasks[1].due).toEqual(new Date(2026, 11, 2));
+  });
+
+  it("counts open tasks as of now and completed tasks inside the period", () => {
+    const summary = summariseTasks(tasks, december);
+    expect(summary).toMatchObject({ open: 4, overdue: 1, today: 1, completed: 1 });
+    expect(summary.openTasks.map((task) => task.subject)).toEqual(["Call back", "Send brochure", "Follow up", "No date"]);
+    expect(summary.completedTasks.map((task) => task.subject)).toEqual(["Done this month"]);
+    expect(summariseTasks(tasks, rangeFor("year", now)).completed).toBe(2);
+  });
+
+  it("lists the team with the most overdue first", () => {
+    expect(summariseTasks(tasks, december).byOwner).toEqual([
+      { id: "U1", key: "Ann", open: 2, overdue: 1, today: 1, completed: 1 },
+      { id: "U2", key: "Bob", open: 2, overdue: 0, today: 0, completed: 0 },
+    ]);
+  });
+
+  it("shows a person only the tasks they own", () => {
+    const bob = summariseTasks(tasks, december, "U2");
+    expect(bob).toMatchObject({ open: 2, overdue: 0, today: 0, completed: 0 });
+    expect(bob.byOwner.map((group) => group.key)).toEqual(["Bob"]);
+    expect(summariseTasks(tasks, december, "U404").openTasks).toEqual([]);
+  });
+
+  const leads = model([
+    infoRequest({ Email: "a@example.com", Owner: { name: "Ann", id: "U1" } }),
+    infoRequest({ Email: "b@example.com", Owner: { name: "Cat", id: "U3" } }),
+  ]).leads;
+
+  it("treats sales lead owners as the sales team and leaves other teams' tasks out", () => {
+    const team = salesTeam(leads, tasks, { id: "U3", name: "Cat" });
+    expect(team.people).toEqual([
+      { id: "U1", name: "Ann" },
+      { id: "U3", name: "Cat" },
+    ]);
+    expect(team.tasks.map((task) => task.owner)).toEqual(["Ann", "Ann", "Ann"]);
+    expect(team.leftOut).toEqual([{ name: "Bob", tasks: 3 }]);
+  });
+
+  it("keeps the signed-in person's own tasks even if they own no sales leads", () => {
+    const team = salesTeam(leads, tasks, { id: "U2", name: "Bob" });
+    expect(team.people.map((person) => person.name)).toEqual(["Ann", "Bob", "Cat"]);
+    expect(team.tasks).toHaveLength(6);
+    expect(team.leftOut).toEqual([]);
+  });
+});
+
 describe("sample data and setup check", () => {
-  const sample = buildSampleData(new Date("2026-12-02T12:00:00Z"));
-  const data: HubData = { preview: true, ...sample, userName: "", truncated: false, loadError: null, loadedAt: new Date() };
+  const now = new Date("2026-12-02T12:00:00Z");
+  const sample = buildSampleData(now);
+  const data: HubData = {
+    preview: true,
+    ...sample,
+    viewer: null,
+    truncated: false,
+    loadError: null,
+    tasksTruncated: false,
+    tasksError: null,
+    loadedAt: now,
+  };
   const built = buildModel({ config: HUB_CONFIG, fields: sample.fields, records: sample.records });
+  const [director, adviser] = sample.previewViewers;
 
   it("runs the sample data through the same rules without problems beyond the preview warning", () => {
     expect(built.leads.length).toBeGreaterThan(200);
     expect(built.diagnostics.totals.conversions).toBeGreaterThan(0);
     expect(built.diagnostics.totals.unmatchedApplicants).toBe(7);
-    const levels = buildChecks(data, built, HUB_CONFIG).map((check) => check.level);
+    const levels = buildChecks(data, built, HUB_CONFIG, director).map((check) => check.level);
     expect(levels).not.toContain("problem");
     expect(levels.filter((level) => level === "warn")).toHaveLength(1);
   });
@@ -221,9 +380,40 @@ describe("sample data and setup check", () => {
   it("raises problems when the layouts or state field can't be found", () => {
     const renamed = sample.records.map((record) => ({ ...record, Layout: { id: "X", name: "Standard" } }));
     const broken = buildModel({ config: HUB_CONFIG, fields: [], records: renamed });
-    const titles = buildChecks({ ...data, preview: false, fields: [], records: renamed }, broken, HUB_CONFIG)
+    const titles = buildChecks({ ...data, preview: false, fields: [], records: renamed }, broken, HUB_CONFIG, director)
       .filter((check) => check.level === "problem")
       .map((check) => check.title);
     expect(titles).toEqual(["No sales layout found", "No admissions layout found", "The field list could not be read"]);
+  });
+
+  it("has a sample director on the company view and sample advisers on their own view", () => {
+    expect(resolveAccess(director, HUB_CONFIG).level).toBe("company");
+    expect(sample.previewViewers.slice(1).map((entry) => resolveAccess(entry, HUB_CONFIG).level)).toEqual(["own", "own", "own"]);
+  });
+
+  it("splits the company figures between the advisers with nothing lost or counted twice", () => {
+    const everything = { from: null, to: null };
+    const company = summarise(built, everything);
+    const perAdviser = sample.previewViewers.slice(1).map((entry) => summarise(built, everything, entry.id));
+    expect(perAdviser.every((summary) => summary.total > 0)).toBe(true);
+    expect(perAdviser.reduce((sum, summary) => sum + summary.total, 0)).toBe(company.total);
+    expect(perAdviser.reduce((sum, summary) => sum + summary.conversions, 0)).toBe(company.conversions);
+
+    const tasks = buildTasks(sample.tasks, HUB_CONFIG, now);
+    const own = summariseTasks(tasks, everything, adviser.id);
+    expect(own.open).toBeGreaterThan(0);
+    expect(own.open).toBeLessThan(summariseTasks(tasks, everything).open);
+    expect(own.openTasks.every((task) => task.ownerId === adviser.id)).toBe(true);
+  });
+
+  it("reports it when Zoho names no user or tasks can't be read", () => {
+    const checks = buildChecks(
+      { ...data, preview: false, tasks: [], tasksError: "NO_PERMISSION" },
+      built,
+      HUB_CONFIG,
+      null,
+    );
+    expect(checks.find((check) => check.title === "Zoho did not say who is signed in")?.level).toBe("problem");
+    expect(checks.find((check) => check.title === "Tasks could not be loaded")?.level).toBe("warn");
   });
 });

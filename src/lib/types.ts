@@ -27,6 +27,16 @@ export interface ZohoLayout {
   sections?: ZohoSection[];
 }
 
+/** The person signed in to Zoho CRM. */
+export interface Viewer {
+  /** Zoho user id. Leads and tasks are matched to their owner by this. */
+  id: string;
+  name: string;
+  email: string;
+  roleName: string;
+  profileName: string;
+}
+
 /** Everything the hub loads in one go. */
 export interface HubData {
   /** True when showing made-up sample data outside Zoho. */
@@ -34,9 +44,16 @@ export interface HubData {
   fields: ZohoField[];
   layouts: ZohoLayout[];
   records: ZohoRecord[];
-  userName: string;
+  tasks: ZohoRecord[];
+  /** The signed-in Zoho user, or null if Zoho did not say who it is. */
+  viewer: Viewer | null;
+  /** Made-up users to try each view with. Empty inside Zoho. */
+  previewViewers: Viewer[];
   /** True when not every lead could be loaded. */
   truncated: boolean;
   loadError: string | null;
+  /** True when not every task could be loaded. */
+  tasksTruncated: boolean;
+  tasksError: string | null;
   loadedAt: Date;
 }
