@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+/*
+ * UniCourse brand colours and fonts, taken from the course brochure.
+ * Change a value here and it changes everywhere in the hub.
+ */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Montserrat Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+
+  /* Brand */
+  --color-brand: #f0572d;
+  --color-brand-strong: #d8431c;
+  --color-brand-soft: #fce9e4;
+
+  /* Text and surfaces */
+  --color-navy: #171e26;
+  --color-charcoal: #2a323c;
+  --color-body: #4a5563;
+  --color-mute: #8a8f94;
+  --color-panel: #f4f5f7;
+  --color-line: #e4e7eb;
+
+  /* Status. Green is the brochure's tick colour; red is added for problems. */
+  --color-good: #00a651;
+  --color-good-strong: #007a3d;
+  --color-good-soft: #e6f6ee;
+  --color-bad: #b83a2e;
+  --color-bad-soft: #fbeceb;
+  --color-warn: #8a5a00;
+  --color-warn-soft: #fdf3dc;
+}
+
+body {
+  background: var(--color-panel);
+  color: var(--color-body);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Keyboard focus is always visible, in the brand colour. */
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+button:not(:disabled),
+select {
+  cursor: pointer;
+}

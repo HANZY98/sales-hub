@@ -1,0 +1,191 @@
+/**
+ * The "Setup check" list: plain-English statements of how the hub read the CRM,
+ * so a wrong layout name or field is visible instead of silently skewing figures.
+ */
+import type { HubConfig } from "../config/hub";
+import { fieldLabel, type HubModel } from "./logic";
+import type { HubData } from "./types";
+
+export type CheckLevel = "ok" | "info" | "warn" | "problem";
+
+export interface Check {
+  level: CheckLevel;
+  title: string;
+  detail: string;
+}
+
+function quoted(values: string[]): string {
+  return values.map((value) => `"${value}"`).join(", ");
+}
+
+export function buildChecks(data: HubData, model: HubModel, config: HubConfig): Check[] {
+  const { diagnostics } = model;
+  const { totals } = diagnostics;
+  const checks: Check[] = [];
+  const count = (value: number) => value.toLocaleString("en-GB");
+
+  if (data.preview) {
+    checks.push({
+      level: "warn",
+      title: "Sample data only",
+      detail: "This page was opened outside Zoho, so every lead shown is made up. Nothing here reflects the real CRM.",
+    });
+  } else {
+    checks.push({
+      level: "ok",
+      title: "Connected to Zoho",
+      detail: data.userName ? `Signed in as ${data.userName}.` : "Using your Zoho CRM session.",
+    });
+  }
+
+  if (totals.records === 0) {
+    checks.push({
+      level: "problem",
+      title: "No leads came back",
+      detail: `Zoho returned no records from the ${config.module} module for your user.`,
+    });
+    return checks;
+  }
+  if (data.truncated) {
+    checks.push({
+      level: "problem",
+      title: "Not all leads were loaded",
+      detail: `Loaded the ${count(totals.records)} most recent leads, then stopped${
+        data.loadError ? ` (${data.loadError})` : " at the safety limit"
+      }. Every figure is incomplete.`,
+    });
+  } else {
+    checks.push({
+      level: "ok",
+      title: `Loaded ${count(totals.records)} leads`,
+      detail: `Every record in the ${config.module} module that your user can see.`,
+    });
+  }
+
+  const salesLayouts = diagnostics.layouts.filter((layout) => layout.kind === "sales");
+  const admissionsLayouts = diagnostics.layouts.filter((layout) => layout.kind === "admissions");
+  const otherLayouts = diagnostics.layouts.filter((layout) => layout.kind === "other");
+
+  if (diagnostics.layoutInfoMissing) {
+    checks.push({
+      level: "problem",
+      title: "Leads came back without a layout name",
+      detail:
+        "Sales leads can't be told apart from applicants, so every lead that is not at a converted state is being treated as a sales lead. Figures are unreliable until this is fixed.",
+    });
+  } else {
+    checks.push(
+      salesLayouts.length > 0
+        ? {
+            level: "ok",
+            title: `${count(totals.salesLeads)} sales leads`,
+            detail: `From the ${quoted(salesLayouts.map((layout) => layout.name))} layout${salesLayouts.length > 1 ? "s" : ""}.`,
+          }
+        : {
+            level: "problem",
+            title: "No sales layout found",
+            detail: `No layout name contains ${quoted(config.salesLayoutPatterns)}. Layouts found: ${quoted(
+              diagnostics.layouts.map((layout) => layout.name),
+            )}.`,
+          },
+    );
+    checks.push(
+      admissionsLayouts.length > 0
+        ? {
+            level: "ok",
+            title: `${count(totals.applicants)} applicants`,
+            detail: `From the ${quoted(admissionsLayouts.map((layout) => layout.name))} layout${
+              admissionsLayouts.length > 1 ? "s" : ""
+            }.`,
+          }
+        : {
+            level: "problem",
+            title: "No admissions layout found",
+            detail: `No layout name contains ${quoted(config.admissionsLayoutPatterns)}, so no conversions can be counted.`,
+          },
+    );
+    if (otherLayouts.length > 0) {
+      checks.push({
+        level: "info",
+        title: `${count(otherLayouts.reduce((sum, layout) => sum + layout.records, 0))} leads on other layouts are left out`,
+        detail: `Layouts not treated as sales or admissions: ${quoted(otherLayouts.map((layout) => layout.name))}.`,
+      });
+    }
+  }
+
+  if (data.fields.length === 0) {
+    checks.push({
+      level: "problem",
+      title: "The field list could not be read",
+      detail: "Without it the Blueprint state field can't be found, so no conversions can be counted.",
+    });
+    return checks;
+  }
+
+  if (!diagnostics.stateField) {
+    checks.push({
+      level: "problem",
+      title: "Blueprint state field not found",
+      detail: `No picklist in the ${config.module} module contains any of ${quoted(
+        config.convertedStates,
+      )}. No conversions can be counted.`,
+    });
+  } else {
+    checks.push({
+      level: "ok",
+      title: `Blueprint state field: ${fieldLabel(diagnostics.stateField)}`,
+      detail: `API name ${diagnostics.stateField.api_name}.`,
+    });
+    if (diagnostics.statesNotInPicklist.length > 0) {
+      checks.push({
+        level: "warn",
+        title: "Some converted states were not found",
+        detail: `Not in the picklist: ${quoted(diagnostics.statesNotInPicklist)}. Applicants at these states are not being counted; check the spelling against the CRM.`,
+      });
+    }
+  }
+
+  checks.push(
+    diagnostics.sourceField
+      ? {
+          level: "ok",
+          title: `Lead source field: ${fieldLabel(diagnostics.sourceField)}`,
+          detail: `API name ${diagnostics.sourceField.api_name}.`,
+        }
+      : {
+          level: "warn",
+          title: "Lead source field not found",
+          detail: `Expected a field with the API name ${diagnostics.sourceApi}. Lead sources will show as "Not set".`,
+        },
+  );
+
+  if (diagnostics.courseField) {
+    const others = diagnostics.courseCandidates.filter((field) => field !== diagnostics.courseField).map(fieldLabel);
+    checks.push({
+      level: others.length > 0 ? "info" : "ok",
+      title: `Course field: ${fieldLabel(diagnostics.courseField)}`,
+      detail:
+        `API name ${diagnostics.courseField.api_name}.` +
+        (others.length > 0 ? ` Chosen as the closest match; also considered ${quoted(others)}.` : ""),
+    });
+  } else {
+    checks.push({
+      level: "warn",
+      title: "Course field not found",
+      detail: 'No suitable field has "course" in its label, so sales by course can\'t be shown.',
+    });
+  }
+
+  checks.push({
+    level: "info",
+    title: `${count(totals.conversions)} conversions in total`,
+    detail:
+      `${count(totals.convertedApplicants)} applicants are at a converted state. ` +
+      `${count(totals.unmatchedApplicants)} of them have no sales lead with the same email, so they are not counted as sales.` +
+      (totals.salesLeadsWithoutEmail > 0
+        ? ` ${count(totals.salesLeadsWithoutEmail)} sales leads have no email and can never be matched.`
+        : ""),
+  });
+
+  return checks;
+}
