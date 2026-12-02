@@ -139,7 +139,7 @@ function LeadDrawer({ lead, data, onClose }: { lead: Lead | null; data: HubData;
   );
 }
 
-export function LeadsView({ leads, data, showOwner }: { leads: Lead[]; data: HubData; showOwner: boolean }) {
+export function LeadsView({ leads, data }: { leads: Lead[]; data: HubData }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | LeadResult>("all");
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -150,7 +150,9 @@ export function LeadsView({ leads, data, showOwner }: { leads: Lead[]; data: Hub
     return leads.filter((lead) => {
       if (filter !== "all" && lead.result !== filter) return false;
       if (!query) return true;
-      return [lead.name, lead.email, lead.source, lead.course, lead.owner].some((value) => value.toLowerCase().includes(query));
+      return [lead.name, lead.email, lead.source, lead.course, lead.owner, lead.callTaker].some((value) =>
+        value.toLowerCase().includes(query),
+      );
     });
   }, [leads, search, filter]);
 
@@ -166,7 +168,7 @@ export function LeadsView({ leads, data, showOwner }: { leads: Lead[]; data: Hub
             setSearch(event.target.value);
             setShown(PAGE_SIZE);
           }}
-          placeholder={showOwner ? "Search name, email, source, course or owner" : "Search name, email, source or course"}
+          placeholder="Search name, email, source, course, owner or call taker"
           aria-label="Search leads"
           className={`${inputClass} w-full max-w-sm`}
         />
@@ -197,14 +199,15 @@ export function LeadsView({ leads, data, showOwner }: { leads: Lead[]; data: Hub
         {filtered.length === 0 ? (
           <EmptyNote>No leads match.</EmptyNote>
         ) : (
-          <table className="w-full min-w-[56rem] text-sm">
+          <table className="w-full min-w-[64rem] text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-mute">
                 <th className="py-2.5 pl-5 font-medium">Name</th>
                 <th className="py-2.5 font-medium">Email</th>
                 <th className="py-2.5 font-medium">Source</th>
                 <th className="py-2.5 font-medium">Course</th>
-                {showOwner ? <th className="py-2.5 font-medium">Owner</th> : null}
+                <th className="py-2.5 font-medium">Owner</th>
+                <th className="py-2.5 font-medium">Call taker</th>
                 <th className="py-2.5 font-medium">Received</th>
                 <th className="py-2.5 pr-5 font-medium">Result</th>
               </tr>
@@ -226,7 +229,8 @@ export function LeadsView({ leads, data, showOwner }: { leads: Lead[]; data: Hub
                   <td className="max-w-[16rem] truncate py-2.5 pr-3" title={lead.course}>
                     {lead.course || "–"}
                   </td>
-                  {showOwner ? <td className="py-2.5 pr-3">{lead.owner || "–"}</td> : null}
+                  <td className="py-2.5 pr-3">{lead.owner || "–"}</td>
+                  <td className="py-2.5 pr-3">{lead.callTaker || "–"}</td>
                   <td className="py-2.5 pr-3 whitespace-nowrap tabular-nums">{fmtDate(lead.created)}</td>
                   <td className="py-2.5 pr-5">
                     <ResultBadge result={lead.result} />

@@ -38,7 +38,8 @@ export function buildChecks(
     checks.push({
       level: "warn",
       title: "Sample data only",
-      detail: "This page was opened outside Zoho, so every lead, task and person shown is made up. Nothing here reflects the real CRM.",
+      detail:
+        "This page was opened outside Zoho, so every lead, task and figure shown is made up. Only the team's first names are real; nothing else reflects the real CRM.",
     });
   } else {
     checks.push({ level: "ok", title: "Connected to Zoho", detail: "Using your Zoho CRM session." });
@@ -180,7 +181,7 @@ export function buildChecks(
       title: `Sales leads are owned by ${count(list.length)} ${list.length === 1 ? "person" : "people"}`,
       detail: `${list
         .map((owner) => `${owner.name} (${count(owner.leads)})`)
-        .join(", ")}. A sales colleague's own view shows the leads where they are the lead owner.`,
+        .join(", ")}. A sales colleague's own view shows the leads they own or were selected to take the call for.`,
     });
   }
 
@@ -244,6 +245,32 @@ export function buildChecks(
       level: "warn",
       title: "Course field not found",
       detail: 'No suitable field has "course" in its label, so sales by course can\'t be shown.',
+    });
+  }
+
+  if (diagnostics.callTakerField) {
+    checks.push({
+      level: "ok",
+      title: `Call taker field: ${fieldLabel(diagnostics.callTakerField)}`,
+      detail: `API name ${diagnostics.callTakerField.api_name}. ${count(
+        totals.salesLeadsWithCallTaker,
+      )} sales leads have someone selected. A lead counts for its owner and for the person selected to take the call.`,
+    });
+    if (diagnostics.callTakersUnmatched.length > 0) {
+      checks.push({
+        level: "warn",
+        title: "Some call takers could not be matched to a Zoho user",
+        detail: `${quoted(
+          diagnostics.callTakersUnmatched,
+        )} match no lead owner by name, so these leads can't appear in that person's own view. A user field avoids this.`,
+      });
+    }
+  } else {
+    checks.push({
+      level: "warn",
+      title: "No field found for who takes the call",
+      detail:
+        'No user field on the lead has "call" in its label, so every figure is based on the lead owner only. If the field has a different name, its API name can be set in the hub settings.',
     });
   }
 

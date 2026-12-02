@@ -161,7 +161,7 @@ export function Overview({
         <>
           <div className="grid gap-5 xl:grid-cols-2">
             {sources}
-            <Panel title="Team ranked" hint="By lead owner, best conversion rate first">
+            <Panel title="Team ranked" hint="By lead owner and call taker, best conversion rate first">
               <RankTable nameHeader="Team member" rows={summary.byOwner} smallSampleBelow={smallSampleBelow} onPick={onPickPerson} />
             </Panel>
           </div>
@@ -181,8 +181,10 @@ export function Overview({
       )}
 
       <p className="text-xs text-mute">
-        Lead figures follow the leads received in the chosen period and show how many of them have converted so far. Task
-        figures are as things stand now. Reasons for lost leads are not part of this version.
+        Lead figures follow the leads received in the chosen period and show how many of them have converted so far. A lead
+        counts for its owner and for the person selected to take the call
+        {whole ? ", so one lead can count for two people in Team ranked; the company totals count it once" : ""}. Task figures
+        are as things stand now. Reasons for lost leads are not part of this version.
       </p>
     </div>
   );

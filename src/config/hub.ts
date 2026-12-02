@@ -17,6 +17,7 @@ export interface HubConfig {
     source: string;
     state: string | null;
     course: string | null;
+    callTaker: string | null;
   };
   /**
    * Who sees the whole company. Everyone else who signs in sees only the leads
@@ -59,6 +60,9 @@ export const HUB_CONFIG: HubConfig = {
     state: null,
     // The field labelled "Course", or the closest match.
     course: null,
+    // Who was selected to take the call: a user field with "call" in its label.
+    // A lead counts for its owner and for this person.
+    callTaker: null,
   },
 
   access: {

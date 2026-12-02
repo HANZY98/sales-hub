@@ -6,6 +6,7 @@ import { rangeFor } from "./format";
 import {
   buildModel,
   buildTasks,
+  detectCallTakerField,
   detectCourseField,
   detectStateField,
   resolveAccess,
@@ -287,6 +288,72 @@ describe("who sees what", () => {
   });
 });
 
+describe("who a lead counts for", () => {
+  const CALL_FIELD: ZohoField = { api_name: "Call_Taken_By", field_label: "Call taken by", data_type: "userlookup" };
+  const everything = { from: null, to: null };
+  const withCalls = (records: ZohoRecord[], callField: ZohoField = CALL_FIELD, signedIn?: { id: string; name: string }) =>
+    buildModel({ config: HUB_CONFIG, fields: [...FIELDS, callField], records, viewer: signedIn });
+
+  it("finds the field saying who takes the call, and ignores other call fields", () => {
+    expect(
+      detectCallTakerField([
+        { api_name: "Call_Requested", field_label: "Would you like a call?", data_type: "boolean" },
+        { api_name: "Call_Time", field_label: "Call time", data_type: "datetime" },
+        { api_name: "Call_Outcome", field_label: "Call outcome", data_type: "picklist" },
+        CALL_FIELD,
+      ])?.api_name,
+    ).toBe("Call_Taken_By");
+    expect(detectCallTakerField(FIELDS)).toBeNull();
+    expect(detectCallTakerField([{ api_name: "Recall", field_label: "Recall date", data_type: "userlookup" }])).toBeNull();
+  });
+
+  it("counts a lead for its owner and for the person selected to take the call", () => {
+    const built = withCalls([
+      infoRequest({ Email: "a@example.com", Owner: { name: "Ann", id: "U1" }, Call_Taken_By: { name: "Bob", id: "U2" } }),
+      infoRequest({ Email: "b@example.com", Owner: { name: "Ann", id: "U1" }, Call_Taken_By: { name: "Ann", id: "U1" } }),
+      infoRequest({ Email: "c@example.com", Owner: { name: "Ann", id: "U1" } }),
+      applicant({ Email: "a@example.com", Lead_Status: "Totara Setting Up" }),
+    ]);
+    expect(summarise(built, everything, "U1")).toMatchObject({ total: 3, conversions: 1 });
+    expect(summarise(built, everything, "U2")).toMatchObject({ total: 1, conversions: 1, rate: 1 });
+    expect(summarise(built, everything)).toMatchObject({ total: 3, conversions: 1 });
+    expect(summarise(built, everything).byOwner).toEqual([
+      { id: "U2", key: "Bob", leads: 1, conversions: 1, rate: 1 },
+      { id: "U1", key: "Ann", leads: 3, conversions: 1, rate: 1 / 3 },
+    ]);
+    expect(built.people).toEqual([
+      { id: "U1", name: "Ann" },
+      { id: "U2", name: "Bob" },
+    ]);
+    expect(built.leads.find((entry) => entry.email === "a@example.com")?.callTaker).toBe("Bob");
+    expect(built.diagnostics.totals.salesLeadsWithCallTaker).toBe(2);
+  });
+
+  it("ties a call taker recorded by name to the right Zoho user, including the person signed in", () => {
+    const picklist: ZohoField = { api_name: "Call_Taken_By", field_label: "Call taken by", data_type: "picklist" };
+    const built = withCalls(
+      [
+        infoRequest({ Email: "a@example.com", Owner: { name: "Ann Example", id: "U1" }, Call_Taken_By: "Bob" }),
+        infoRequest({ Email: "b@example.com", Owner: { name: "Ann Example", id: "U1" }, Call_Taken_By: "ann example" }),
+        infoRequest({ Email: "c@example.com", Owner: { name: "Ann Example", id: "U1" }, Call_Taken_By: "Someone Else" }),
+        infoRequest({ Email: "d@example.com", Owner: { name: "Ann Example", id: "U1" }, Call_Taken_By: "-None-" }),
+      ],
+      picklist,
+      { id: "U2", name: "Bob Sample" },
+    );
+    expect(summarise(built, everything, "U2").leads.map((entry) => entry.email)).toEqual(["a@example.com"]);
+    expect(summarise(built, everything, "U1").total).toBe(4);
+    expect(built.diagnostics.callTakersUnmatched).toEqual(["Someone Else"]);
+    expect(built.people.map((person) => person.name)).toEqual(["Ann Example", "Bob Sample", "Someone Else"]);
+  });
+
+  it("falls back to the lead owner alone when there is no call field", () => {
+    const built = model([infoRequest({ Email: "a@example.com", Owner: { name: "Ann", id: "U1" }, Call_Taken_By: { name: "Bob", id: "U2" } })]);
+    expect(built.diagnostics.callTakerField).toBeNull();
+    expect(built.leads[0].creditIds).toEqual(["U1"]);
+  });
+});
+
 describe("tasks", () => {
   // Wednesday 2 December 2026, mid-afternoon.
   const now = new Date(2026, 11, 2, 15, 4);
@@ -332,7 +399,7 @@ describe("tasks", () => {
   const leads = model([
     infoRequest({ Email: "a@example.com", Owner: { name: "Ann", id: "U1" } }),
     infoRequest({ Email: "b@example.com", Owner: { name: "Cat", id: "U3" } }),
-  ]).leads;
+  ]).people;
 
   it("treats sales lead owners as the sales team and leaves other teams' tasks out", () => {
     const team = salesTeam(leads, tasks, { id: "U3", name: "Cat" });
@@ -386,18 +453,28 @@ describe("sample data and setup check", () => {
     expect(titles).toEqual(["No sales layout found", "No admissions layout found", "The field list could not be read"]);
   });
 
-  it("has a sample director on the company view and sample advisers on their own view", () => {
-    expect(resolveAccess(director, HUB_CONFIG).level).toBe("company");
-    expect(sample.previewViewers.slice(1).map((entry) => resolveAccess(entry, HUB_CONFIG).level)).toEqual(["own", "own", "own"]);
+  it("previews the director on the company view and the colleagues on their own view", () => {
+    expect(sample.previewViewers.map((entry) => `${entry.name}: ${resolveAccess(entry, HUB_CONFIG).level}`)).toEqual([
+      "Sarah: company",
+      "Demi: own",
+      "Jonah: own",
+    ]);
   });
 
-  it("splits the company figures between the advisers with nothing lost or counted twice", () => {
+  it("gives every lead to its owner and call taker, and counts it once for the company", () => {
     const everything = { from: null, to: null };
     const company = summarise(built, everything);
-    const perAdviser = sample.previewViewers.slice(1).map((entry) => summarise(built, everything, entry.id));
-    expect(perAdviser.every((summary) => summary.total > 0)).toBe(true);
-    expect(perAdviser.reduce((sum, summary) => sum + summary.total, 0)).toBe(company.total);
-    expect(perAdviser.reduce((sum, summary) => sum + summary.conversions, 0)).toBe(company.conversions);
+    const perPerson = sample.previewViewers.map((entry) => ({ id: entry.id, summary: summarise(built, everything, entry.id) }));
+
+    for (const { id, summary } of perPerson) {
+      expect(summary.total).toBeGreaterThan(0);
+      expect(summary.leads.every((entry) => entry.creditIds.includes(id))).toBe(true);
+    }
+    const seen = new Set(perPerson.flatMap(({ summary }) => summary.leads.map((entry) => entry.id)));
+    expect(seen.size).toBe(company.total);
+    // Some calls are taken by someone other than the owner, so those leads count for two people.
+    expect(perPerson.reduce((sum, { summary }) => sum + summary.total, 0)).toBeGreaterThan(company.total);
+    expect(company.byOwner.map((group) => group.key).sort()).toEqual(["Demi", "Jonah", "Sarah"]);
 
     const tasks = buildTasks(sample.tasks, HUB_CONFIG, now);
     const own = summariseTasks(tasks, everything, adviser.id);

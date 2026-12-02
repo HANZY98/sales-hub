@@ -1,6 +1,8 @@
 /**
  * Made-up sample data, used only when the hub is opened outside Zoho so the
- * layout can be previewed. Every name, email and number here is invented.
+ * layout can be previewed. Every lead, task, email and number here is
+ * invented. The team's first names are real so the preview reads like the real
+ * thing; the figures beside them are not theirs.
  * The shapes match what Zoho returns, so the same code runs in both cases.
  */
 import type { Viewer, ZohoField, ZohoLayout, ZohoRecord } from "./types";
@@ -48,7 +50,9 @@ const COURSES = [
   "HNC Mechanical Engineering",
   "HNC General Engineering",
 ];
-const OWNERS = ["Adviser One", "Adviser Two", "Adviser Three"];
+/** The sales team. Each takes calls and owns leads; Sarah is also the Sales Director. */
+const OWNERS = ["Demi", "Jonah", "Sarah"];
+const DIRECTOR = "Sarah";
 const TASK_SUBJECTS = [
   "Call back about course fees",
   "Send course brochure",
@@ -60,17 +64,15 @@ const TASK_SUBJECTS = [
 const OPEN_STATUSES = ["Not Started", "Not Started", "In Progress", "Waiting on someone else"];
 const PRIORITIES = ["High", "Normal", "Normal", "Low"];
 
-/** One made-up user per view, so each can be tried in the preview. */
-const PREVIEW_VIEWERS: Viewer[] = [
-  { id: "U8", name: "Sample Director", email: "director@example.com", roleName: "Sales Director", profileName: "Standard" },
-  ...OWNERS.map((name, index) => ({
-    id: `U${index}`,
-    name,
-    email: `${name.toLowerCase().replace(" ", ".")}@example.com`,
-    roleName: "Sales Colleague",
-    profileName: "Standard",
-  })),
-];
+const user = (name: string) => ({ name, id: `U${OWNERS.indexOf(name)}` });
+
+/** One sign-in per person, director first, so each view can be tried in the preview. */
+const PREVIEW_VIEWERS: Viewer[] = [DIRECTOR, ...OWNERS.filter((name) => name !== DIRECTOR)].map((name) => ({
+  ...user(name),
+  email: `${name.toLowerCase()}@example.com`,
+  roleName: name === DIRECTOR ? "Sales Director" : "Sales Colleague",
+  profileName: "Standard",
+}));
 const FIRST = ["Alex", "Sam", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Jamie", "Avery", "Robin", "Drew", "Quinn"];
 const LAST = ["Sample", "Example", "Tester", "Placeholder", "Demo", "Mockley", "Fakenham", "Specimen"];
 
@@ -122,6 +124,7 @@ export function buildSampleData(now: Date): {
     field("Lead_Source", "Lead Source", "picklist", SOURCES.map((source) => source.name)),
     field("Course", "Course", "picklist", COURSES),
     field("Call_Requested", "Would you like a call?", "boolean"),
+    field("Call_Taken_By", "Call taken by", "userlookup"),
     field("Enquiry", "Your question", "textarea"),
     field("Lead_Status", "Lead Status", "picklist", STATES),
     field("Owner", "Lead Owner", "ownerlookup"),
@@ -136,7 +139,7 @@ export function buildSampleData(now: Date): {
     name: "Info Request",
     sections: [
       contact,
-      { display_label: "Enquiry", fields: layoutFields(["Course", "Call_Requested", "Enquiry"]) },
+      { display_label: "Enquiry", fields: layoutFields(["Course", "Call_Requested", "Call_Taken_By", "Enquiry"]) },
       { display_label: "Lead information", fields: layoutFields(["Lead_Source", "Owner", "Created_Time"]) },
     ],
   };
@@ -194,10 +197,13 @@ export function buildSampleData(now: Date): {
       Call_Requested: random() < 0.45,
       Enquiry: "Sample enquiry text for layout preview.",
       Lead_Status: null,
-      Owner: { name: owner, id: `U${OWNERS.indexOf(owner)}` },
+      Owner: user(owner),
       Created_Time: daysAgo(days),
       Modified_Time: daysAgo(Math.max(0, days - 1)),
     });
+    // Usually the lead's owner takes the call; one time in five a colleague does.
+    const callTaker = i % 5 === 0 ? OWNERS[(OWNERS.indexOf(owner) + 1) % OWNERS.length] : owner;
+    lead.Call_Taken_By = lead.Call_Requested ? user(callTaker) : null;
     firstEnquiries.push(lead);
 
     // Older leads have had longer to convert.
@@ -217,6 +223,7 @@ export function buildSampleData(now: Date): {
         Lead_Source: lead.Lead_Source,
         Course: lead.Course,
         Call_Requested: true,
+        Call_Taken_By: lead.Owner,
         Enquiry: "Second sample enquiry from the same person.",
         Lead_Status: null,
         Owner: lead.Owner,

@@ -49,9 +49,12 @@ function Ready({
   setPersonId: (id: string) => void;
   setPreviewAs: (id: string) => void;
 }) {
-  const model = useMemo(() => buildModel({ config: HUB_CONFIG, fields: data.fields, records: data.records }), [data]);
+  const model = useMemo(
+    () => buildModel({ config: HUB_CONFIG, fields: data.fields, records: data.records, viewer }),
+    [data, viewer],
+  );
   const team = useMemo(
-    () => salesTeam(model.leads, buildTasks(data.tasks, HUB_CONFIG, data.loadedAt), viewer),
+    () => salesTeam(model.people, buildTasks(data.tasks, HUB_CONFIG, data.loadedAt), viewer),
     [model, data, viewer],
   );
   const { people, tasks } = team;
@@ -61,19 +64,20 @@ function Ready({
   const company = access.level === "company";
   // The company view can pick one person; everyone else is fixed to themselves.
   const picked = company ? (people.find((person) => person.id === personId) ?? null) : null;
-  const ownerId = company ? (picked?.id ?? null) : (viewer?.id ?? "");
+  const scopeId = company ? (picked?.id ?? null) : (viewer?.id ?? "");
   const whole = company && !picked;
 
-  const summary = useMemo(() => summarise(model, range, ownerId), [model, range, ownerId]);
-  const taskSummary = useMemo(() => summariseTasks(tasks, range, ownerId), [tasks, range, ownerId]);
+  // Leads count for their owner and their call taker; tasks for their owner.
+  const summary = useMemo(() => summarise(model, range, scopeId), [model, range, scopeId]);
+  const taskSummary = useMemo(() => summariseTasks(tasks, range, scopeId), [tasks, range, scopeId]);
   const problems = checks.filter((check) => check.level === "problem");
   const tasksUnavailable = data.tasksError != null && data.tasks.length === 0 ? data.tasksError : null;
 
   const previewBanner = data.preview ? (
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-lg border border-brand/30 bg-brand-soft px-4 py-3 text-sm text-charcoal">
       <p>
-        <strong className="font-semibold">Preview with made-up leads, tasks and people.</strong> This page is not connected to
-        Zoho. Open it from its tab in Zoho CRM to see real data.
+        <strong className="font-semibold">Preview with made-up leads, tasks and figures.</strong> The names are the real
+        team; the numbers beside them are not theirs. Open this page from its tab in Zoho CRM to see real data.
       </p>
       <label className="flex items-center gap-2 font-medium">
         Preview as
@@ -160,7 +164,7 @@ function Ready({
           onShowTasks={() => setTab("tasks")}
         />
       ) : null}
-      {tab === "leads" ? <LeadsView leads={summary.leads} data={data} showOwner={whole} /> : null}
+      {tab === "leads" ? <LeadsView leads={summary.leads} data={data} /> : null}
       {tab === "tasks" ? (
         <TasksView
           summary={taskSummary}
@@ -177,7 +181,7 @@ function Ready({
         {viewer.roleName ? ` (Zoho role: ${viewer.roleName})` : ""}.{" "}
         {company
           ? "You can see the whole company and each team member."
-          : "You see the leads and tasks where you are the owner."}
+          : "You see the leads you own or were selected to take the call for, and the tasks you own."}
       </p>
     </div>
   );

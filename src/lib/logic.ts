@@ -17,6 +17,13 @@ export interface Lead {
   owner: string;
   /** Zoho user id of the lead owner, or "" when Zoho did not give one. */
   ownerId: string;
+  /** The person selected to take the call, or "" when nobody is. */
+  callTaker: string;
+  /**
+   * Everyone this lead counts for: its owner and the person selected to take
+   * the call. Zoho user ids, or "name:…" for a name with no matching user.
+   */
+  creditIds: string[];
   course: string;
   created: Date | null;
   layoutName: string;
@@ -32,6 +39,10 @@ export interface Diagnostics {
   sourceApi: string;
   courseField: ZohoField | null;
   courseCandidates: ZohoField[];
+  /** The field saying who was selected to take the call, when one was found. */
+  callTakerField: ZohoField | null;
+  /** Call-taker names that match no Zoho user, so can't be tied to a sign-in. */
+  callTakersUnmatched: string[];
   /** True when no record came back with a layout name. */
   layoutInfoMissing: boolean;
   layouts: { name: string; kind: LayoutKind; records: number }[];
@@ -46,11 +57,14 @@ export interface Diagnostics {
     conversions: number;
     unmatchedApplicants: number;
     salesLeadsWithoutEmail: number;
+    salesLeadsWithCallTaker: number;
   };
 }
 
 export interface HubModel {
   leads: Lead[];
+  /** Everyone who owns a sales lead or was selected to take a call. */
+  people: Person[];
   diagnostics: Diagnostics;
 }
 
@@ -218,6 +232,30 @@ export function detectCourseField(fields: ZohoField[]): { field: ZohoField | nul
   };
 }
 
+/**
+ * The field saying who was selected to take the call: a field with "call" in
+ * its label that holds a person. A Zoho user field is preferred; a picklist or
+ * text field is only accepted when its label clearly names a person.
+ */
+export function detectCallTakerField(fields: ZohoField[]): ZohoField | null {
+  const namesAPerson = /taken by|taker|taking|assigned|allocated|handler|handled|adviser|advisor|agent|staff|owner|\bwho\b|\bwith\b|\bby\b/;
+  let best: ZohoField | null = null;
+  let bestScore = 0;
+  for (const field of fields) {
+    const label = fieldLabel(field).toLowerCase();
+    if (!/\bcall/.test(label)) continue;
+    const person = namesAPerson.test(label);
+    let score = 0;
+    if (field.data_type === "userlookup") score = person ? 30 : 20;
+    else if ((field.data_type === "picklist" || field.data_type === "text") && person) score = 10;
+    if (score > bestScore) {
+      best = field;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 export function layoutOf(record: ZohoRecord): { id?: string; name?: string } | null {
   const layout = record.Layout ?? record.$layout_id;
   return layout && typeof layout === "object" ? (layout as { id?: string; name?: string }) : null;
@@ -313,10 +351,25 @@ interface Applicant {
  *   with the same email as a sales lead = one conversion.
  * One person is one conversion. The earliest sales lead gets the credit and
  * any later ones for the same email are marked as duplicates.
+ *
+ * Each sales lead counts for its owner and for the person selected to take
+ * the call. The viewer, when given, is who is signed in, so that a call taker
+ * recorded by name can be tied to them.
  */
-export function buildModel(input: { config: HubConfig; fields: ZohoField[]; records: ZohoRecord[] }): HubModel {
+export function buildModel(input: {
+  config: HubConfig;
+  fields: ZohoField[];
+  records: ZohoRecord[];
+  viewer?: Person | null;
+}): HubModel {
   const { config, fields, records } = input;
   const names = config.fields;
+
+  const callTakerField = names.callTaker
+    ? (findField(fields, names.callTaker) ?? { api_name: names.callTaker })
+    : detectCallTakerField(fields);
+  const callApi = callTakerField?.api_name ?? null;
+  const callTakers = new Map<string, Person>();
 
   const stateField = names.state
     ? (findField(fields, names.state) ?? { api_name: names.state })
@@ -358,6 +411,9 @@ export function buildModel(input: { config: HubConfig; fields: ZohoField[]; reco
 
     if (kind === "sales") {
       const owner = lookupOf(record.Owner);
+      const taker = callApi ? lookupOf(record[callApi]) : { id: "", name: "" };
+      if (taker.name === "-None-") taker.name = "";
+      if (taker.id || taker.name) callTakers.set(String(record.id), taker);
       salesLeads.push({
         id: String(record.id),
         name: recordName(record),
@@ -365,6 +421,8 @@ export function buildModel(input: { config: HubConfig; fields: ZohoField[]; reco
         source: plainValue(record[names.source]),
         owner: owner.name,
         ownerId: owner.id,
+        callTaker: taker.name,
+        creditIds: [],
         course,
         created: toDate(record.Created_Time),
         layoutName,
@@ -429,14 +487,57 @@ export function buildModel(input: { config: HubConfig; fields: ZohoField[]; reco
 
   salesLeads.sort((a, b) => byCreated(b, a));
 
+  // Who each lead counts for. Known Zoho users first, so a call taker recorded
+  // only by name ("Jo" or "Jo Example") can be tied to the right user.
+  const users = new Map<string, string>();
+  const remember = (id: string, name: string) => {
+    if (id && !users.get(id)) users.set(id, name);
+  };
+  if (input.viewer) remember(input.viewer.id, input.viewer.name);
+  for (const lead of salesLeads) {
+    remember(lead.ownerId, lead.owner);
+    const taker = callTakers.get(lead.id);
+    if (taker) remember(taker.id, taker.name);
+  }
+  const userList = [...users.entries()];
+  const named = new Map<string, string>();
+  const idForName = (name: string): string => {
+    const wanted = norm(name);
+    const known = named.get(wanted);
+    if (known) return known;
+    const full = userList.filter(([, userName]) => norm(userName) === wanted);
+    const first = userList.filter(([, userName]) => norm(userName.trim().split(/\s+/)[0]) === wanted);
+    const id = full.length === 1 ? full[0][0] : first.length === 1 ? first[0][0] : `name:${wanted}`;
+    named.set(wanted, id);
+    if (!users.has(id)) users.set(id, name);
+    return id;
+  };
+
+  const credited = new Set<string>();
+  const callTakersUnmatched = new Set<string>();
+  for (const lead of salesLeads) {
+    const ownerKey = lead.ownerId || (lead.owner ? idForName(lead.owner) : "");
+    const taker = callTakers.get(lead.id);
+    const takerKey = taker ? taker.id || idForName(taker.name) : "";
+    if (taker && takerKey.startsWith("name:")) callTakersUnmatched.add(taker.name);
+    lead.creditIds = [...new Set([ownerKey, takerKey].filter(Boolean))];
+    for (const id of lead.creditIds) credited.add(id);
+  }
+  const people = [...credited]
+    .map((id) => ({ id, name: users.get(id) || "(no name)" }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
   return {
     leads: salesLeads,
+    people,
     diagnostics: {
       stateField,
       sourceField: findField(fields, names.source),
       sourceApi: names.source,
       courseField: courseDetection.field,
       courseCandidates: courseDetection.candidates,
+      callTakerField,
+      callTakersUnmatched: [...callTakersUnmatched].sort(),
       layoutInfoMissing,
       layouts: [...layoutCounts.values()].sort((a, b) => b.records - a.records),
       states: stateNames.map((name) => ({
@@ -454,6 +555,7 @@ export function buildModel(input: { config: HubConfig; fields: ZohoField[]; reco
         conversions,
         unmatchedApplicants,
         salesLeadsWithoutEmail: salesLeads.filter((lead) => !lead.email).length,
+        salesLeadsWithCallTaker: callTakers.size,
       },
     },
   };
@@ -486,27 +588,33 @@ function groupStats(leads: Lead[], keyOf: (lead: Lead) => string): GroupStat[] {
   return ranked(groups.values());
 }
 
-/** Grouped by the owner's Zoho user id, so two people with the same name stay separate. */
-function ownerStats(leads: Lead[]): OwnerStat[] {
+/**
+ * Each person's figures, grouped by Zoho user id so two people with the same
+ * name stay separate. A lead owned by one person with the call taken by
+ * another counts for both.
+ */
+function teamStats(leads: Lead[], people: Person[]): OwnerStat[] {
+  const names = new Map(people.map((person) => [person.id, person.name]));
   const groups = new Map<string, OwnerStat>();
   for (const lead of leads) {
-    const key = lead.owner || "Not set";
-    const groupId = lead.ownerId || `name:${key}`;
-    const group = groups.get(groupId) ?? { id: lead.ownerId, key, leads: 0, conversions: 0, rate: 0 };
-    group.leads++;
-    if (lead.result === "converted") group.conversions++;
-    groups.set(groupId, group);
+    for (const id of lead.creditIds.length > 0 ? lead.creditIds : [""]) {
+      const group = groups.get(id) ?? { id, key: names.get(id) || "Not set", leads: 0, conversions: 0, rate: 0 };
+      group.leads++;
+      if (lead.result === "converted") group.conversions++;
+      groups.set(id, group);
+    }
   }
   return ranked(groups.values());
 }
 
 /**
- * Report figures for the sales leads received in the date range. With an
- * ownerId, only the leads that person owns are counted.
+ * Report figures for the sales leads received in the date range. With a
+ * personId, only the leads that person owns or was selected to take the call
+ * for are counted. Without one, every lead is counted once.
  */
-export function summarise(model: HubModel, range: DateRange, ownerId: string | null = null): Summary {
+export function summarise(model: HubModel, range: DateRange, personId: string | null = null): Summary {
   const leads = model.leads.filter(
-    (lead) => (ownerId == null || lead.ownerId === ownerId) && inRange(lead.created, range),
+    (lead) => (personId == null || lead.creditIds.includes(personId)) && inRange(lead.created, range),
   );
   const converted = leads.filter((lead) => lead.result === "converted");
 
@@ -524,7 +632,7 @@ export function summarise(model: HubModel, range: DateRange, ownerId: string | n
     open: leads.filter((lead) => lead.result === "open").length,
     rate: leads.length ? converted.length / leads.length : 0,
     bySource: groupStats(leads, (lead) => lead.source),
-    byOwner: ownerStats(leads),
+    byOwner: teamStats(leads, model.people),
     byCourse: [...courses.entries()]
       .map(([key, count]) => ({ key, conversions: count }))
       .sort((a, b) => b.conversions - a.conversions || a.key.localeCompare(b.key)),
@@ -624,15 +732,13 @@ export interface SalesTeam {
 }
 
 /**
- * The sales team is everyone who owns a sales lead, plus the signed-in person
- * when they own tasks. The CRM's Tasks module is shared with other teams, so
- * tasks owned by anyone else are left out and reported.
+ * The sales team is everyone who owns a sales lead or was selected to take a
+ * call (the model's people), plus the signed-in person when they own tasks.
+ * The CRM's Tasks module is shared with other teams, so tasks owned by anyone
+ * else are left out and reported.
  */
-export function salesTeam(leads: Lead[], tasks: Task[], viewer: Person | null): SalesTeam {
-  const members = new Map<string, string>();
-  for (const lead of leads) {
-    if (lead.ownerId && !members.has(lead.ownerId)) members.set(lead.ownerId, lead.owner || "(no name)");
-  }
+export function salesTeam(people: Person[], tasks: Task[], viewer: Person | null): SalesTeam {
+  const members = new Map(people.map((person) => [person.id, person.name]));
   if (viewer?.id && !members.has(viewer.id) && tasks.some((task) => task.ownerId === viewer.id)) {
     members.set(viewer.id, viewer.name || "(no name)");
   }
