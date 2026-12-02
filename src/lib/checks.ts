@@ -120,12 +120,16 @@ export function buildChecks(
   const admissionsLayouts = diagnostics.layouts.filter((layout) => layout.kind === "admissions");
   const otherLayouts = diagnostics.layouts.filter((layout) => layout.kind === "other");
 
-  if (diagnostics.layoutInfoMissing) {
+  const layoutNames = (layouts: { name: string }[]) => quoted([...new Set(layouts.map((layout) => layout.name))]);
+  const plural = (layouts: { name: string }[]) => (new Set(layouts.map((layout) => layout.name)).size > 1 ? "s" : "");
+
+  if (totals.sortedByGuess > 0) {
     checks.push({
       level: "problem",
       title: "Leads came back without a layout name",
-      detail:
-        "Sales leads can't be told apart from applicants, so every lead that is not at a converted state is being treated as a sales lead. Figures are unreliable until this is fixed.",
+      detail: `${count(
+        totals.sortedByGuess,
+      )} leads have no layout name and no recognised lead source, so they can't be told apart: each is treated as a sales lead unless it is at a converted state. Figures are unreliable until this is fixed.`,
     });
   } else {
     checks.push(
@@ -133,14 +137,14 @@ export function buildChecks(
         ? {
             level: "ok",
             title: `${count(totals.salesLeads)} sales leads`,
-            detail: `From the ${quoted(salesLayouts.map((layout) => layout.name))} layout${salesLayouts.length > 1 ? "s" : ""}.`,
+            detail: `From the ${layoutNames(salesLayouts)} layout${plural(salesLayouts)}.`,
           }
         : {
             level: "problem",
             title: "No sales layout found",
-            detail: `No layout name contains ${quoted(config.salesLayoutPatterns)}. Layouts found: ${quoted(
-              diagnostics.layouts.map((layout) => layout.name),
-            )}.`,
+            detail: `No layout name contains ${quoted(config.salesLayoutPatterns)} and no lead source contains ${quoted(
+              config.salesSourcePatterns,
+            )}. Layouts found: ${layoutNames(diagnostics.layouts)}.`,
           },
     );
     checks.push(
@@ -148,23 +152,34 @@ export function buildChecks(
         ? {
             level: "ok",
             title: `${count(totals.applicants)} applicants`,
-            detail: `From the ${quoted(admissionsLayouts.map((layout) => layout.name))} layout${
-              admissionsLayouts.length > 1 ? "s" : ""
-            }.`,
+            detail: `From the ${layoutNames(admissionsLayouts)} layout${plural(admissionsLayouts)}.`,
           }
         : {
             level: "problem",
             title: "No admissions layout found",
-            detail: `No layout name contains ${quoted(config.admissionsLayoutPatterns)}, so no conversions can be counted.`,
+            detail: `No layout name contains ${quoted(config.admissionsLayoutPatterns)} and no lead source contains ${quoted(
+              config.admissionsSourcePatterns,
+            )}, so no conversions can be counted.`,
           },
     );
     if (otherLayouts.length > 0) {
       checks.push({
         level: "info",
         title: `${count(otherLayouts.reduce((sum, layout) => sum + layout.records, 0))} leads on other layouts are left out`,
-        detail: `Layouts not treated as sales or admissions: ${quoted(otherLayouts.map((layout) => layout.name))}.`,
+        detail: `Layouts not treated as sales or admissions: ${layoutNames(
+          otherLayouts,
+        )}. Their lead source is not one the hub recognises either.`,
       });
     }
+  }
+  if (totals.sortedBySource > 0) {
+    checks.push({
+      level: "info",
+      title: `${count(totals.sortedBySource)} leads were sorted by lead source`,
+      detail: `Their layout name is not one the hub recognises, so a lead source containing ${quoted(
+        config.salesSourcePatterns,
+      )} makes a sales lead and one containing ${quoted(config.admissionsSourcePatterns)} makes an applicant.`,
+    });
   }
 
   if (model.leads.length > 0) {

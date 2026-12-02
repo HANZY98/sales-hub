@@ -53,7 +53,7 @@ export function SetupCheck({ checks, diagnostics }: { checks: Check[]; diagnosti
               </thead>
               <tbody>
                 {diagnostics.layouts.map((layout) => (
-                  <tr key={layout.name} className="border-b border-line last:border-0">
+                  <tr key={`${layout.name}|${layout.kind}`} className="border-b border-line last:border-0">
                     <td className="py-2.5 pl-5 font-medium text-navy">{layout.name}</td>
                     <td className="py-2.5 pr-4 text-right tabular-nums">{num(layout.records)}</td>
                     <td className="py-2.5 pr-5">{KIND_LABEL[layout.kind]}</td>

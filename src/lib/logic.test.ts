@@ -138,6 +138,42 @@ describe("layouts", () => {
     expect(result.diagnostics.layouts.find((layout) => layout.name === "Standard")?.kind).toBe("other");
   });
 
+  it("sorts leads by lead source when their layout name is not recognised", () => {
+    const result = model([
+      lead("Standard", { Email: "jo@example.com", Lead_Source: "Information Requests" }),
+      lead("Standard", { Email: "jo@example.com", Lead_Source: "Application Form", Lead_Status: "Totara Setting Up" }),
+      lead("Standard", { Email: "sam@example.com", Lead_Source: "Application Form", Lead_Status: "Verify Documents" }),
+      lead("Standard", { Email: "other@example.com", Lead_Source: "Trade Show" }),
+    ]);
+    expect(result.leads.map((entry) => `${entry.email} ${entry.result}`)).toEqual(["jo@example.com converted"]);
+    expect(result.diagnostics.totals).toMatchObject({ salesLeads: 1, applicants: 2, sortedBySource: 3, sortedByGuess: 0 });
+    expect(result.diagnostics.layouts).toEqual([
+      { name: "Standard", kind: "admissions", records: 2 },
+      { name: "Standard", kind: "sales", records: 1 },
+      { name: "Standard", kind: "other", records: 1 },
+    ]);
+  });
+
+  it("lets a recognised layout win over the lead source", () => {
+    // Someone who enquired and now sits on the admissions layout is an applicant.
+    const result = model([
+      infoRequest({ Email: "jo@example.com", Lead_Source: "Application Form" }),
+      applicant({ Email: "jo@example.com", Lead_Source: "Information Requests", Lead_Status: "Totara Setting Up" }),
+    ]);
+    expect(result.leads).toHaveLength(1);
+    expect(result.leads[0].result).toBe("converted");
+    expect(result.diagnostics.totals.sortedBySource).toBe(0);
+  });
+
+  it("uses the lead source when Zoho sends no layout names at all", () => {
+    const result = model([
+      { id: "1", Email: "jo@example.com", Lead_Source: "Information Requests" },
+      { id: "2", Email: "jo@example.com", Lead_Source: "Application Form", Lead_Status: "Verify Documents" },
+    ]);
+    expect(result.diagnostics.totals).toMatchObject({ salesLeads: 1, applicants: 1, sortedByGuess: 0 });
+    expect(result.leads[0].result).toBe("open");
+  });
+
   it("flags it when records come back without layout names", () => {
     const result = model([
       { id: "1", Email: "jo@example.com" },

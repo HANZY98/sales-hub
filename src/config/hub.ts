@@ -9,6 +9,12 @@ export interface HubConfig {
   salesLayoutPatterns: string[];
   /** Layout names that hold applicants. Checked before the sales patterns. */
   admissionsLayoutPatterns: string[];
+  /**
+   * Lead sources that mark a sales lead or an applicant. Only used for leads
+   * whose layout name matches neither list above (partial match).
+   */
+  salesSourcePatterns: string[];
+  admissionsSourcePatterns: string[];
   /** Admissions New Blueprint states that count as a sale. */
   convertedStates: string[];
   /** Field API names. null means the hub finds the field itself. */
@@ -48,6 +54,10 @@ export const HUB_CONFIG: HubConfig = {
 
   salesLayoutPatterns: ["info req", "information req", "sales"],
   admissionsLayoutPatterns: ["admission"],
+
+  // The two lead sources in the CRM today: "Information Requests" and "Application Form".
+  salesSourcePatterns: ["information request", "info request"],
+  admissionsSourcePatterns: ["application form"],
 
   // An applicant at any of these states, with the same email as a sales lead,
   // is a conversion. Spacing and punctuation are ignored when matching.

@@ -58,6 +58,10 @@ export interface Diagnostics {
     unmatchedApplicants: number;
     salesLeadsWithoutEmail: number;
     salesLeadsWithCallTaker: number;
+    /** Leads sorted by lead source because their layout name was not recognised. */
+    sortedBySource: number;
+    /** Leads with no layout name and no recognised source, sorted by Blueprint state alone. */
+    sortedByGuess: number;
   };
 }
 
@@ -278,6 +282,14 @@ export function classifyLayout(name: string, config: HubConfig): LayoutKind {
   return "other";
 }
 
+/** Sorts a lead by its lead source, for leads whose layout name is not recognised. */
+export function classifySource(source: string, config: HubConfig): LayoutKind {
+  if (!source) return "other";
+  if (matchesAny(source, config.admissionsSourcePatterns)) return "admissions";
+  if (matchesAny(source, config.salesSourcePatterns)) return "sales";
+  return "other";
+}
+
 /** Reads a Zoho lookup value such as Owner: {name, id}. */
 function lookupOf(value: unknown): Person {
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -392,19 +404,33 @@ export function buildModel(input: {
   const salesLeads: Lead[] = [];
   const applicants: Applicant[] = [];
 
+  let sortedBySource = 0;
+  let sortedByGuess = 0;
+
   for (const record of records) {
     const layoutName = layoutNameOf(record);
     const state = stateOf(record);
-    const kind: LayoutKind = layoutInfoMissing
-      ? isConvertedState(state)
-        ? "admissions"
-        : "sales"
-      : classifyLayout(layoutName, config);
+
+    // The layout decides. If its name isn't recognised, the lead source does.
+    let kind = classifyLayout(layoutName, config);
+    let shownKind = kind;
+    if (kind === "other") {
+      const bySource = classifySource(plainValue(record[names.source]), config);
+      if (bySource !== "other") {
+        kind = shownKind = bySource;
+        sortedBySource++;
+      } else if (layoutInfoMissing) {
+        kind = isConvertedState(state) ? "admissions" : "sales";
+        shownKind = "unknown";
+        sortedByGuess++;
+      }
+    }
 
     const layoutKey = layoutName || "(no layout name)";
-    const entry = layoutCounts.get(layoutKey) ?? { name: layoutKey, kind: layoutInfoMissing ? "unknown" : kind, records: 0 };
+    const countKey = `${layoutKey}|${shownKind}`;
+    const entry = layoutCounts.get(countKey) ?? { name: layoutKey, kind: shownKind, records: 0 };
     entry.records++;
-    layoutCounts.set(layoutKey, entry);
+    layoutCounts.set(countKey, entry);
 
     const email = normEmail(record[names.email]);
     const course = courseApi ? plainValue(record[courseApi]) : "";
@@ -556,6 +582,8 @@ export function buildModel(input: {
         unmatchedApplicants,
         salesLeadsWithoutEmail: salesLeads.filter((lead) => !lead.email).length,
         salesLeadsWithCallTaker: callTakers.size,
+        sortedBySource,
+        sortedByGuess,
       },
     },
   };
