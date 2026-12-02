@@ -52,8 +52,12 @@ export interface HubConfig {
 export const HUB_CONFIG: HubConfig = {
   module: "Leads",
 
-  salesLayoutPatterns: ["info req", "information req", "sales"],
-  admissionsLayoutPatterns: ["admission"],
+  // The CRM's two Leads layouts, as reported by the Setup check. "Sales-Admissions"
+  // holds enquiries and sales leads; "Admissions NEW" holds applicants on the
+  // Admissions New Blueprint. Both contain the word "admissions", so the
+  // admissions pattern has to be specific enough not to match the sales layout.
+  salesLayoutPatterns: ["sales-admissions"],
+  admissionsLayoutPatterns: ["admissions new"],
 
   // The two lead sources in the CRM today: "Information Requests" and "Application Form".
   salesSourcePatterns: ["information request", "info request"],
@@ -88,5 +92,6 @@ export const HUB_CONFIG: HubConfig = {
   },
 
   smallSampleBelow: 5,
-  maxPages: 100,
+  // 100,000 records. The CRM held 14,357 leads in December 2026.
+  maxPages: 500,
 };

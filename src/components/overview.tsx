@@ -143,7 +143,7 @@ export function Overview({
           note={
             summary.duplicates > 0
               ? `Includes ${num(summary.duplicates)} repeat ${summary.duplicates === 1 ? "enquiry" : "enquiries"}`
-              : "Info Request and sales leads"
+              : "Leads on the sales layout"
           }
           tone="text-navy"
         />

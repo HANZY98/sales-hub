@@ -42,8 +42,9 @@ let nextId = 1;
 function lead(layout: string, values: Record<string, unknown>): ZohoRecord {
   return { id: String(nextId++), Layout: { id: layout, name: layout }, ...values };
 }
-const infoRequest = (values: Record<string, unknown>) => lead("Info Request", values);
-const applicant = (values: Record<string, unknown>) => lead("Admissions", values);
+// The CRM's two real layout names.
+const infoRequest = (values: Record<string, unknown>) => lead("Sales-Admissions", values);
+const applicant = (values: Record<string, unknown>) => lead("Admissions NEW", values);
 
 function model(records: ZohoRecord[], config: HubConfig = HUB_CONFIG) {
   return buildModel({ config, fields: FIELDS, records });
@@ -127,14 +128,19 @@ describe("conversion rule", () => {
 });
 
 describe("layouts", () => {
-  it("treats Info Request and Sales layouts as sales leads and leaves other layouts out", () => {
+  it("treats Sales-Admissions as sales leads and Admissions NEW as applicants, whatever the capitals", () => {
     const result = model([
-      infoRequest({ Email: "a@example.com" }),
-      lead("Sales", { Email: "b@example.com" }),
+      lead("Sales-Admissions", { Email: "a@example.com" }),
+      lead("sales-admissions", { Email: "b@example.com" }),
       lead("Standard", { Email: "c@example.com" }),
-      applicant({ Email: "d@example.com", Lead_Status: "Verify Documents" }),
+      lead("Admissions NEW", { Email: "d@example.com", Lead_Status: "Verify Documents" }),
+      lead("Admissions New", { Email: "a@example.com", Lead_Status: "Totara Setting Up" }),
     ]);
-    expect(result.leads.map((entry) => entry.email).sort()).toEqual(["a@example.com", "b@example.com"]);
+    expect(result.leads.map((entry) => `${entry.email} ${entry.result}`).sort()).toEqual([
+      "a@example.com converted",
+      "b@example.com open",
+    ]);
+    expect(result.diagnostics.totals).toMatchObject({ salesLeads: 2, applicants: 2 });
     expect(result.diagnostics.layouts.find((layout) => layout.name === "Standard")?.kind).toBe("other");
   });
 

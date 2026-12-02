@@ -134,23 +134,19 @@ export function buildSampleData(now: Date): {
     apiNames.map((apiName) => fields.find((candidate) => candidate.api_name === apiName)!);
   const contact = { display_label: "Contact details", fields: layoutFields(["First_Name", "Last_Name", "Email", "Phone"]) };
 
+  // Named as the CRM's two real layouts are.
   const infoRequest: ZohoLayout = {
     id: "L1",
-    name: "Info Request",
+    name: "Sales-Admissions",
     sections: [
       contact,
       { display_label: "Enquiry", fields: layoutFields(["Course", "Call_Requested", "Call_Taken_By", "Enquiry"]) },
       { display_label: "Lead information", fields: layoutFields(["Lead_Source", "Owner", "Created_Time"]) },
     ],
   };
-  const sales: ZohoLayout = {
-    id: "L2",
-    name: "Sales",
-    sections: [contact, { display_label: "Lead information", fields: layoutFields(["Lead_Source", "Course", "Owner", "Created_Time"]) }],
-  };
   const admissions: ZohoLayout = {
     id: "L3",
-    name: "Admissions",
+    name: "Admissions NEW",
     sections: [contact, { display_label: "Application", fields: layoutFields(["Course", "Lead_Status", "Owner"]) }],
   };
 
@@ -187,7 +183,7 @@ export function buildSampleData(now: Date): {
     const source = pickSource();
     const days = Math.floor(random() * 120);
     const owner = pick(OWNERS);
-    const lead = add(random() < 0.8 ? infoRequest : sales, {
+    const lead = add(infoRequest, {
       First_Name: pick(FIRST),
       Last_Name: pick(LAST),
       Email: `sample.lead${i + 1}@example.com`,
@@ -284,5 +280,5 @@ export function buildSampleData(now: Date): {
     addTask({ Subject: "Check applicant documents", Owner: { name: "Admissions Team", id: "U9" } }, m - 2, m === 0);
   }
 
-  return { fields, layouts: [infoRequest, sales, admissions], records, tasks, previewViewers: PREVIEW_VIEWERS };
+  return { fields, layouts: [infoRequest, admissions], records, tasks, previewViewers: PREVIEW_VIEWERS };
 }
