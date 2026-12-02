@@ -55,6 +55,63 @@ declare global {
   }
 }
 
+/** A loading failure with a plain explanation and, where known, the steps that fix it. */
+export class HubLoadError extends Error {
+  constructor(
+    readonly title: string,
+    message: string,
+    readonly steps: string[] = [],
+    /** Technical detail worth including in a screenshot. */
+    readonly detail = "",
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * The page address as first loaded. Zoho passes its connection details to a
+ * widget in the address ("serviceOrigin"), and the connection script reads
+ * them from there, so they are captured before anything can change the address.
+ */
+const INITIAL_SEARCH = typeof window === "undefined" ? "" : window.location.search;
+
+/** Where Zoho says to connect to, or "" when the address carries no connection details. */
+export function serviceOriginFrom(search: string): string {
+  return new URLSearchParams(search).get("serviceOrigin") ?? "";
+}
+
+function pageAddress(): string {
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
+/** Zoho loaded the page as a plain link, which gives it no way to read the CRM. */
+function linkTabError(): HubLoadError {
+  return new HubLoadError(
+    "This tab is set up as a link, not a widget",
+    "Zoho is showing the page but has not given it a connection to the CRM, which is what happens when the web tab's source is Links. The source needs to be Widgets.",
+    [
+      "In Zoho, go to Setup > Customization > Modules and Fields > Web Tabs and edit the Sales Hub tab. If the source can't be changed, delete the tab and add a new one.",
+      "Set Source to Widgets, and choose to create a new widget.",
+      `Name it Sales Hub, set Hosting to External, and set Base URL to ${pageAddress()}`,
+      "Save the widget, check the Tab Name still says Sales Hub, choose who can see it, and save the tab.",
+      "Open the Sales Hub tab again.",
+    ],
+    `Page ${pageAddress()} was loaded without Zoho's connection details.`,
+  );
+}
+
+function noAnswerError(serviceOrigin: string): HubLoadError {
+  return new HubLoadError(
+    "Zoho did not answer",
+    "The page asked Zoho for a connection and got no reply within 15 seconds.",
+    [
+      `In Zoho, go to Setup > Developer Hub > Widgets and open the Sales Hub widget. Its Base URL must be exactly ${pageAddress()} including the final slash, and its type must be Web Tab.`,
+      "Reload Zoho CRM, open the Sales Hub tab and press Try again.",
+    ],
+    `Asked ${serviceOrigin} to connect ${pageAddress()}.`,
+  );
+}
+
 export function describeError(error: unknown): string {
   if (!error) return "Unknown error";
   if (typeof error === "string") return error;
@@ -125,6 +182,14 @@ function loadSdk(): Promise<void> {
 let connection: Promise<ZohoSdk> | null = null;
 
 function connect(timeoutMs: number): Promise<ZohoSdk> {
+  const serviceOrigin = serviceOriginFrom(INITIAL_SEARCH) || serviceOriginFrom(window.location.search);
+  // Without connection details Zoho's script has nowhere to send its request, so waiting would be pointless.
+  if (!serviceOrigin) return Promise.reject(linkTabError());
+  // The connection script reads the details from the current address, so put them back if they have gone.
+  if (!serviceOriginFrom(window.location.search)) {
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${INITIAL_SEARCH}${window.location.hash}`);
+  }
+
   connection ??= loadSdk().then(
     () =>
       new Promise<ZohoSdk>((resolve, reject) => {
@@ -133,10 +198,7 @@ function connect(timeoutMs: number): Promise<ZohoSdk> {
           reject(new Error("The Zoho connection script loaded but is not usable."));
           return;
         }
-        const timer = setTimeout(
-          () => reject(new Error("Zoho did not respond. This page needs to be opened from its tab inside Zoho CRM.")),
-          timeoutMs,
-        );
+        const timer = setTimeout(() => reject(noAnswerError(serviceOrigin)), timeoutMs);
         sdk.embeddedApp.on("PageLoad", () => {});
         sdk.embeddedApp.init().then(
           () => {

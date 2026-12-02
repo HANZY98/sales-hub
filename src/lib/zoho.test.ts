@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { fetchAllRecords, type PageParams, type PageResponse } from "./zoho";
+import { fetchAllRecords, serviceOriginFrom, type PageParams, type PageResponse } from "./zoho";
+
+describe("telling a widget from a plain link", () => {
+  it("reads the connection details Zoho adds to a widget's address", () => {
+    expect(serviceOriginFrom("?serviceOrigin=https%3A%2F%2Fcrm.zoho.eu&frameorigin=x")).toBe("https://crm.zoho.eu");
+  });
+
+  it("finds none when the page was opened as a link", () => {
+    expect(serviceOriginFrom("")).toBe("");
+    expect(serviceOriginFrom("?name=Jo")).toBe("");
+  });
+});
 
 function rows(count: number, start = 0) {
   return Array.from({ length: count }, (_, index) => ({ id: String(start + index) }));
