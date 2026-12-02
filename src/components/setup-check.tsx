@@ -39,24 +39,26 @@ export function SetupCheck({ checks, diagnostics }: { checks: Check[]; diagnosti
       </Panel>
 
       <div className="grid gap-5 xl:grid-cols-2">
-        <Panel title="Layouts" hint="How each layout is treated">
-          {diagnostics.layouts.length === 0 ? (
+        <Panel title="Layouts and lead sources" hint="How each combination is treated">
+          {diagnostics.groups.length === 0 ? (
             <EmptyNote>No leads loaded.</EmptyNote>
           ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-mute">
                   <th className="py-2.5 pl-5 font-medium">Layout</th>
+                  <th className="py-2.5 pr-3 font-medium">Lead source</th>
                   <th className="py-2.5 pr-4 text-right font-medium">Leads</th>
                   <th className="py-2.5 pr-5 font-medium">Treated as</th>
                 </tr>
               </thead>
               <tbody>
-                {diagnostics.layouts.map((layout) => (
-                  <tr key={`${layout.name}|${layout.kind}`} className="border-b border-line last:border-0">
-                    <td className="py-2.5 pl-5 font-medium text-navy">{layout.name}</td>
-                    <td className="py-2.5 pr-4 text-right tabular-nums">{num(layout.records)}</td>
-                    <td className="py-2.5 pr-5">{KIND_LABEL[layout.kind]}</td>
+                {diagnostics.groups.map((group) => (
+                  <tr key={`${group.layout}|${group.source}|${group.kind}`} className="border-b border-line last:border-0">
+                    <td className="py-2.5 pr-3 pl-5 font-medium text-navy">{group.layout}</td>
+                    <td className="py-2.5 pr-3">{group.source}</td>
+                    <td className="py-2.5 pr-4 text-right tabular-nums">{num(group.records)}</td>
+                    <td className="py-2.5 pr-5">{KIND_LABEL[group.kind]}</td>
                   </tr>
                 ))}
               </tbody>

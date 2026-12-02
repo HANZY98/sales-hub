@@ -152,6 +152,11 @@ describe("layouts", () => {
       { name: "Standard", kind: "sales", records: 1 },
       { name: "Standard", kind: "other", records: 1 },
     ]);
+    expect(result.diagnostics.groups).toEqual([
+      { layout: "Standard", source: "Application Form", kind: "admissions", records: 2 },
+      { layout: "Standard", source: "Information Requests", kind: "sales", records: 1 },
+      { layout: "Standard", source: "Trade Show", kind: "other", records: 1 },
+    ]);
   });
 
   it("lets a recognised layout win over the lead source", () => {

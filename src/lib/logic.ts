@@ -46,6 +46,8 @@ export interface Diagnostics {
   /** True when no record came back with a layout name. */
   layoutInfoMissing: boolean;
   layouts: { name: string; kind: LayoutKind; records: number }[];
+  /** Every layout and lead source combination found, and how its leads are treated. */
+  groups: { layout: string; source: string; kind: LayoutKind; records: number }[];
   states: { name: string; applicants: number; counted: boolean }[];
   /** Converted states from the settings that the state picklist does not contain. */
   statesNotInPicklist: string[];
@@ -400,6 +402,7 @@ export function buildModel(input: {
   const layoutInfoMissing = records.length > 0 && !records.some((record) => layoutNameOf(record));
 
   const layoutCounts = new Map<string, { name: string; kind: LayoutKind; records: number }>();
+  const groupCounts = new Map<string, { layout: string; source: string; kind: LayoutKind; records: number }>();
   const stateCounts = new Map<string, number>();
   const salesLeads: Lead[] = [];
   const applicants: Applicant[] = [];
@@ -412,10 +415,11 @@ export function buildModel(input: {
     const state = stateOf(record);
 
     // The layout decides. If its name isn't recognised, the lead source does.
+    const source = plainValue(record[names.source]);
     let kind = classifyLayout(layoutName, config);
     let shownKind = kind;
     if (kind === "other") {
-      const bySource = classifySource(plainValue(record[names.source]), config);
+      const bySource = classifySource(source, config);
       if (bySource !== "other") {
         kind = shownKind = bySource;
         sortedBySource++;
@@ -431,6 +435,11 @@ export function buildModel(input: {
     const entry = layoutCounts.get(countKey) ?? { name: layoutKey, kind: shownKind, records: 0 };
     entry.records++;
     layoutCounts.set(countKey, entry);
+
+    const groupKey = `${countKey}|${source}`;
+    const group = groupCounts.get(groupKey) ?? { layout: layoutKey, source: source || "(none)", kind: shownKind, records: 0 };
+    group.records++;
+    groupCounts.set(groupKey, group);
 
     const email = normEmail(record[names.email]);
     const course = courseApi ? plainValue(record[courseApi]) : "";
@@ -566,6 +575,7 @@ export function buildModel(input: {
       callTakersUnmatched: [...callTakersUnmatched].sort(),
       layoutInfoMissing,
       layouts: [...layoutCounts.values()].sort((a, b) => b.records - a.records),
+      groups: [...groupCounts.values()].sort((a, b) => b.records - a.records),
       states: stateNames.map((name) => ({
         name,
         applicants: stateCounts.get(name) ?? 0,
