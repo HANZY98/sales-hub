@@ -1,0 +1,1 @@
+(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push(["object"==typeof document?document.currentScript:void 0,12245,e=>{e.q("/sales-hub/_next/static/media/unicourse-logo.2awje08mxznv9.png")}]);
