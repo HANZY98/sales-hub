@@ -10,7 +10,9 @@
     "build": "next build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "deploy": "npm run typecheck && npm test && NEXT_PUBLIC_BASE_PATH=/sales-hub next build && gh-pages -d out --dotfiles"
+    "prepare:historic": "python3 scripts/build-historic.py",
+    "deploy": "npm run typecheck && npm test && npm run prepare:historic && NEXT_PUBLIC_BASE_PATH=/sales-hub next build && gh-pages -d out --dotfiles && npm run clear:historic",
+    "clear:historic": "python3 -c \"from pathlib import Path; Path('src/data/historic-students.json').write_text('{\\n  \\\"generatedAt\\\": null,\\n  \\\"source\\\": \\\"none\\\",\\n  \\\"students\\\": []\\n}\\n')\""
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

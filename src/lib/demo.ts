@@ -5,6 +5,7 @@
  * thing; the figures beside them are not theirs.
  * The shapes match what Zoho returns, so the same code runs in both cases.
  */
+import { hashEmail, hashName, hashPhone, type HistoricStudent } from "./historic";
 import type { Viewer, ZohoField, ZohoLayout, ZohoRecord } from "./types";
 
 const STATES = [
@@ -301,4 +302,23 @@ export function buildSampleData(now: Date): {
   }
 
   return { fields, layouts: [infoRequest, admissions], records, tasks, previewViewers: PREVIEW_VIEWERS };
+}
+
+/**
+ * A few made-up historic students that match sample sales leads by email,
+ * phone or name, so the preview can show historic conversions and courses.
+ */
+export function sampleHistoricStudents(records: ZohoRecord[]): HistoricStudent[] {
+  const sales = records.filter((record) => (record.Layout as { name?: string } | undefined)?.name === "Sales-Admissions");
+  const emails = new Set(
+    records.filter((record) => (record.Layout as { name?: string } | undefined)?.name === "Admissions NEW").map((record) => String(record.Email ?? "").toLowerCase()),
+  );
+  const open = sales.filter((record) => !emails.has(String(record.Email ?? "").toLowerCase()));
+  const picks = [open[0], open[1], open[2], open[10], open[20]].filter(Boolean);
+  return picks.map((record, index) => ({
+    emailHash: index === 0 ? hashEmail(record.Email) : index === 1 ? "" : hashEmail(record.Email),
+    phoneHash: index === 1 ? hashPhone(record.Phone) : "",
+    nameHash: index === 2 ? hashName(record.Full_Name) : "",
+    course: COURSES[index % COURSES.length],
+  }));
 }

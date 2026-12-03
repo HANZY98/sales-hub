@@ -212,8 +212,10 @@ export function Overview({
       )}
 
       <p className="text-xs text-mute">
-        Lead figures follow the leads received in the chosen period and show how many of them have converted so far. A lead
-        counts for its owner and for the person selected to take the call
+        Lead figures follow the leads received in the chosen period and show how many of them have converted so far. A
+        conversion is an Admissions Blueprint applicant at Pending Applicant To Sign or later, or a match to the historic
+        student list; when both match, the Blueprint wins. A lead counts for its owner and for the person selected to take
+        the call
         {whole ? ", so one lead can count for two people in Team ranked; the overview totals count it once" : ""}. Task figures
         are as things stand now. Reasons for lost leads are not part of this version.
       </p>

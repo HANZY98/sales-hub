@@ -310,14 +310,32 @@ export function buildChecks(
     });
   }
 
+  if (totals.historicStudents > 0) {
+    checks.push({
+      level: "ok",
+      title: `Historic students: ${count(totals.historicStudents)}`,
+      detail: `${count(totals.historicConversions)} matched an open sales lead by email, phone or name and counted as a conversion. ${count(
+        totals.historicUnmatched,
+      )} did not match. When the same person is also in the Admissions Blueprint, the Blueprint wins.`,
+    });
+  } else {
+    checks.push({
+      level: "info",
+      title: "No historic student list loaded",
+      detail:
+        "Conversions come from the Admissions Blueprint only. To include the Students spreadsheet, run npm run prepare:historic on this computer before publishing.",
+    });
+  }
+
   checks.push({
     level: "info",
     title: `${count(totals.conversions)} conversions in total`,
     detail:
-      `${count(totals.convertedApplicants)} applicants are at a converted state. ` +
-      `${count(totals.unmatchedApplicants)} of them have no sales lead with the same email, so they are not counted as sales.` +
+      `${count(totals.convertedApplicants)} applicants are at a converted state` +
+      (totals.historicConversions > 0 ? `, and ${count(totals.historicConversions)} came from the historic student list` : "") +
+      `. ${count(totals.unmatchedApplicants)} converted applicants have no sales lead with the same email, so they are not counted as sales.` +
       (totals.salesLeadsWithoutEmail > 0
-        ? ` ${count(totals.salesLeadsWithoutEmail)} sales leads have no email and can never be matched.`
+        ? ` ${count(totals.salesLeadsWithoutEmail)} sales leads have no email and can never be matched by email.`
         : ""),
   });
 

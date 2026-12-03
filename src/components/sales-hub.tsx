@@ -6,6 +6,8 @@ import logo from "@/assets/unicourse-logo.png";
 import { HUB_CONFIG } from "@/config/hub";
 import { buildChecks } from "@/lib/checks";
 import { describeRange, fmtTime, RANGE_OPTIONS, rangeFor, type RangeKey } from "@/lib/format";
+import { sampleHistoricStudents } from "@/lib/demo";
+import { loadHistoricStudents } from "@/lib/historic";
 import { buildModel, buildTasks, resolveAccess, salesTeam, summarise, summariseTasks, type Access } from "@/lib/logic";
 import type { HubData, Viewer } from "@/lib/types";
 import { describeError, HubLoadError, loadHubData } from "@/lib/zoho";
@@ -59,9 +61,13 @@ function Ready({
   setPersonId: (id: string) => void;
   setPreviewAs: (id: string) => void;
 }) {
+  const historic = useMemo(
+    () => (data.preview ? sampleHistoricStudents(data.records) : loadHistoricStudents().students),
+    [data],
+  );
   const model = useMemo(
-    () => buildModel({ config: HUB_CONFIG, fields: data.fields, records: data.records, viewer }),
-    [data, viewer],
+    () => buildModel({ config: HUB_CONFIG, fields: data.fields, records: data.records, viewer, historic }),
+    [data, viewer, historic],
   );
   const allTasks = useMemo(() => buildTasks(data.tasks, HUB_CONFIG, data.loadedAt), [data]);
   const team = useMemo(() => salesTeam(model.people, allTasks, viewer, HUB_CONFIG.team), [model, allTasks, viewer]);

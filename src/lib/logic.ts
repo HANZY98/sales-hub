@@ -4,6 +4,7 @@
  * can be tested on its own.
  */
 import type { HubConfig } from "../config/hub";
+import { hashEmail, hashName, hashPhone, type HistoricStudent } from "./historic";
 import { sha256 } from "./sha256";
 import type { Viewer, ZohoField, ZohoRecord } from "./types";
 
@@ -29,8 +30,11 @@ export interface Lead {
   created: Date | null;
   layoutName: string;
   result: LeadResult;
-  /** The matching applicant, when this person has converted. */
-  applicant: { id: string; state: string } | null;
+  /**
+   * The matching conversion, when this person has converted. "blueprint" is an
+   * Admissions applicant; "historic" is a student from the historic list.
+   */
+  applicant: { id: string; state: string; via: "blueprint" | "historic" } | null;
   raw: ZohoRecord;
 }
 
@@ -65,6 +69,12 @@ export interface Diagnostics {
     sortedBySource: number;
     /** Leads with no layout name and no recognised source, sorted by Blueprint state alone. */
     sortedByGuess: number;
+    /** Students in the historic list. */
+    historicStudents: number;
+    /** Conversions that came from the historic list rather than the Blueprint. */
+    historicConversions: number;
+    /** Historic students that matched no open sales lead. */
+    historicUnmatched: number;
   };
 }
 
@@ -396,8 +406,11 @@ export function buildModel(input: {
   fields: ZohoField[];
   records: ZohoRecord[];
   viewer?: Person | null;
+  /** Historic students used as a second conversion source. Empty means Blueprint only. */
+  historic?: HistoricStudent[];
 }): HubModel {
   const { config, fields, records } = input;
+  const historic = input.historic ?? [];
   const names = config.fields;
 
   const callTakerField = names.callTaker
@@ -523,7 +536,7 @@ export function buildModel(input: {
     group.sort(byCreated);
     group.forEach((lead, index) => {
       lead.result = index === 0 ? "converted" : "duplicate";
-      lead.applicant = { id: applicant.id, state: applicant.state };
+      lead.applicant = { id: applicant.id, state: applicant.state, via: "blueprint" };
       if (index === 0 && applicant.course) lead.course = applicant.course;
     });
     conversions++;
@@ -533,6 +546,68 @@ export function buildModel(input: {
   for (const email of convertedByEmail.keys()) {
     if (!leadsByEmail.has(email)) unmatchedApplicants++;
   }
+
+  // Historic students. Only for sales leads still open: if the Blueprint
+  // already converted them, that answer wins and the spreadsheet is ignored.
+  const uniqueIndex = (keyOf: (student: HistoricStudent) => string) => {
+    const counts = new Map<string, number>();
+    for (const student of historic) {
+      const key = keyOf(student);
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const index = new Map<string, HistoricStudent>();
+    for (const student of historic) {
+      const key = keyOf(student);
+      if (key && counts.get(key) === 1) index.set(key, student);
+    }
+    return index;
+  };
+  const byEmail = uniqueIndex((student) => student.emailHash);
+  const byPhone = uniqueIndex((student) => student.phoneHash);
+  const byName = uniqueIndex((student) => student.nameHash);
+
+  const leadPhone = (lead: Lead) =>
+    plainValue(lead.raw.Phone) || plainValue(lead.raw.Mobile) || plainValue(lead.raw.Mobile_Number);
+
+  const studentFor = (lead: Lead): HistoricStudent | null => {
+    if (lead.email) {
+      const match = byEmail.get(hashEmail(lead.email));
+      if (match) return match;
+    }
+    const phone = leadPhone(lead);
+    if (phone) {
+      const match = byPhone.get(hashPhone(phone));
+      if (match) return match;
+    }
+    if (lead.name) {
+      const match = byName.get(hashName(lead.name));
+      if (match) return match;
+    }
+    return null;
+  };
+
+  const historicGroups = new Map<HistoricStudent, Lead[]>();
+  for (const lead of salesLeads) {
+    if (lead.result !== "open") continue;
+    const student = studentFor(lead);
+    if (!student) continue;
+    const group = historicGroups.get(student) ?? [];
+    group.push(lead);
+    historicGroups.set(student, group);
+  }
+
+  let historicConversions = 0;
+  for (const [student, group] of historicGroups) {
+    group.sort(byCreated);
+    group.forEach((lead, index) => {
+      lead.result = index === 0 ? "converted" : "duplicate";
+      lead.applicant = { id: `historic:${student.emailHash || student.phoneHash || student.nameHash}`, state: "Historic student", via: "historic" };
+      if (index === 0 && student.course) lead.course = student.course;
+    });
+    historicConversions++;
+    conversions++;
+  }
+  const historicUnmatched = historic.length - historicGroups.size;
 
   const picklistStates = pickValues(stateField);
   const picklistNorm = picklistStates.map(norm);
@@ -615,6 +690,9 @@ export function buildModel(input: {
         salesLeadsWithCallTaker: callTakers.size,
         sortedBySource,
         sortedByGuess,
+        historicStudents: historic.length,
+        historicConversions,
+        historicUnmatched,
       },
     },
   };

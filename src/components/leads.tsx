@@ -93,9 +93,24 @@ function LeadDrawer({ lead, data, onClose }: { lead: Lead | null; data: HubData;
             </div>
             {lead.applicant ? (
               <p className="mt-3 rounded-lg bg-good-soft px-3 py-2 text-sm text-good-strong">
-                {lead.result === "converted" ? "Their application" : "This person's application"} is at{" "}
-                <strong className="font-semibold">{lead.applicant.state}</strong>
-                {lead.result === "duplicate" ? ". The conversion is credited to their first enquiry." : "."}
+                {lead.applicant.via === "historic" ? (
+                  <>
+                    {lead.result === "converted" ? "Matched to a historic student" : "This person matched a historic student"}
+                    {lead.course ? (
+                      <>
+                        {" "}
+                        on <strong className="font-semibold">{lead.course}</strong>
+                      </>
+                    ) : null}
+                    {lead.result === "duplicate" ? ". The conversion is credited to their first enquiry." : "."}
+                  </>
+                ) : (
+                  <>
+                    {lead.result === "converted" ? "Their application" : "This person's application"} is at{" "}
+                    <strong className="font-semibold">{lead.applicant.state}</strong>
+                    {lead.result === "duplicate" ? ". The conversion is credited to their first enquiry." : "."}
+                  </>
+                )}
               </p>
             ) : null}
           </header>

@@ -12,6 +12,10 @@ npm-debug.log*
 # env files: never commit credentials
 .env*
 
+# Local copy of the historic student fingerprints, if left behind after a deploy.
+# The committed file stays empty; deploy rebuilds it then restores the empty one.
+src/data/historic-students.local.json
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

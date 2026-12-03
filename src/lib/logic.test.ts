@@ -4,6 +4,7 @@ import { HUB_CONFIG, type HubConfig } from "../config/hub";
 import { buildChecks } from "./checks";
 import { buildSampleData } from "./demo";
 import { rangeFor } from "./format";
+import { hashEmail, hashName, hashPhone } from "./historic";
 import {
   buildModel,
   buildTasks,
@@ -239,6 +240,64 @@ describe("report figures", () => {
       { key: "HNC", conversions: 1 },
       { key: "HND", conversions: 1 },
     ]);
+  });
+
+  it("counts a historic student as a conversion by email, phone or name, and uses their course", () => {
+    const byEmail = infoRequest({
+      id: "1",
+      Email: "hist.email@example.com",
+      Phone: "01632960001",
+      Full_Name: "Hist Email",
+      First_Name: "Hist",
+      Last_Name: "Email",
+      Course: "Enquiry Course",
+    });
+    const byPhone = infoRequest({
+      id: "2",
+      Email: "hist.phone@example.com",
+      Phone: "07123456789",
+      Full_Name: "Hist Phone",
+      First_Name: "Hist",
+      Last_Name: "Phone",
+    });
+    const byName = infoRequest({
+      id: "3",
+      Email: "hist.name@example.com",
+      Phone: "01632960003",
+      Full_Name: "Alex Specimen",
+      First_Name: "Alex",
+      Last_Name: "Specimen",
+    });
+    const historic = [
+      { emailHash: hashEmail("hist.email@example.com"), phoneHash: "", nameHash: "", course: "RQF 24 HNC EEE" },
+      { emailHash: "", phoneHash: hashPhone("+44 7123 456789"), nameHash: "", course: "L3 FDE" },
+      { emailHash: "", phoneHash: "", nameHash: hashName("Alex Specimen"), course: "HTQ HNC ACE" },
+    ];
+    const built = buildModel({ config: HUB_CONFIG, fields: FIELDS, records: [byEmail, byPhone, byName], historic });
+    expect(built.leads.map((lead) => `${lead.email}:${lead.result}:${lead.course}:${lead.applicant?.via}`).sort()).toEqual([
+      "hist.email@example.com:converted:RQF 24 HNC EEE:historic",
+      "hist.name@example.com:converted:HTQ HNC ACE:historic",
+      "hist.phone@example.com:converted:L3 FDE:historic",
+    ]);
+    expect(built.diagnostics.totals).toMatchObject({ historicStudents: 3, historicConversions: 3, historicUnmatched: 0, conversions: 3 });
+  });
+
+  it("lets the Admissions Blueprint win when the same person is also on the historic list", () => {
+    const enquiry = infoRequest({ Email: "both@example.com", Course: "Enquiry Course" });
+    const applicantRow = applicant({ Email: "both@example.com", Course: "Blueprint Course", Lead_Status: "Totara Setting Up" });
+    const historic = [{ emailHash: hashEmail("both@example.com"), phoneHash: "", nameHash: "", course: "Spreadsheet Course" }];
+    const built = buildModel({
+      config: HUB_CONFIG,
+      fields: FIELDS,
+      records: [enquiry, applicantRow],
+      historic,
+    });
+    expect(built.leads[0]).toMatchObject({
+      result: "converted",
+      course: "Blueprint Course",
+      applicant: { via: "blueprint", state: "Totara Setting Up" },
+    });
+    expect(built.diagnostics.totals).toMatchObject({ conversions: 1, historicConversions: 0, historicUnmatched: 1 });
   });
 
   it("counts Info Request and Information Requests as one source, named Information Requests", () => {
