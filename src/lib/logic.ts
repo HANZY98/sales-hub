@@ -382,11 +382,18 @@ function byCreated(a: { id: string; created: Date | null }, b: { id: string; cre
 
 interface Applicant {
   id: string;
+  name: string;
   email: string;
+  source: string;
+  owner: string;
+  ownerId: string;
   state: string;
   converted: boolean;
   course: string;
+  created: Date | null;
   modified: Date | null;
+  layoutName: string;
+  raw: ZohoRecord;
 }
 
 /**
@@ -396,6 +403,10 @@ interface Applicant {
  *   with the same email as a sales lead = one conversion.
  * One person is one conversion. The earliest sales lead gets the credit and
  * any later ones for the same email are marked as duplicates.
+ *
+ * A converted applicant with no matching sales lead at all (a direct
+ * application) still counts as one lead and one conversion, so their rate is
+ * 100%.
  *
  * Each sales lead counts for its owner and for the person selected to take
  * the call. The viewer, when given, is who is signed in, so that a call taker
@@ -501,13 +512,21 @@ export function buildModel(input: {
       });
     } else if (kind === "admissions") {
       if (state) stateCounts.set(state, (stateCounts.get(state) ?? 0) + 1);
+      const owner = lookupOf(record.Owner);
       applicants.push({
         id: String(record.id),
+        name: recordName(record),
         email,
+        source: sourceName(source, config),
+        owner: owner.name,
+        ownerId: owner.id,
         state,
         converted: isConvertedState(state),
         course,
+        created: toDate(record.Created_Time),
         modified: toDate(record.Modified_Time),
+        layoutName,
+        raw: record,
       });
     }
   }
@@ -542,9 +561,39 @@ export function buildModel(input: {
     conversions++;
   }
 
+  // Snapshot before direct applications are added, so layout sales figures stay clean.
+  const salesLeadCount = salesLeads.length;
+  const salesLeadsWithoutEmail = salesLeads.filter((lead) => !lead.email).length;
+
+  // Converted applicants with no matching sales enquiry (direct applications).
+  // Each one counts as one lead and one conversion, so the rate for them is 100%.
   let unmatchedApplicants = 0;
-  for (const email of convertedByEmail.keys()) {
-    if (!leadsByEmail.has(email)) unmatchedApplicants++;
+  const addDirect = (applicant: Applicant) => {
+    salesLeads.push({
+      id: applicant.id,
+      name: applicant.name,
+      email: applicant.email,
+      source: applicant.source,
+      owner: applicant.owner,
+      ownerId: applicant.ownerId,
+      callTaker: "",
+      creditIds: [],
+      course: applicant.course,
+      created: applicant.created,
+      layoutName: applicant.layoutName,
+      result: "converted",
+      applicant: { id: applicant.id, state: applicant.state, via: "blueprint" },
+      raw: applicant.raw,
+    });
+    unmatchedApplicants++;
+    conversions++;
+  };
+  for (const applicant of convertedByEmail.values()) {
+    if (!leadsByEmail.has(applicant.email)) addDirect(applicant);
+  }
+  for (const applicant of applicants) {
+    if (!applicant.converted || applicant.email) continue;
+    addDirect(applicant);
   }
 
   // Historic students. Only for sales leads still open: if the Blueprint
@@ -681,12 +730,12 @@ export function buildModel(input: {
         picklistStates.length > 0 ? config.convertedStates.filter((state) => !picklistNorm.includes(norm(state))) : [],
       totals: {
         records: records.length,
-        salesLeads: salesLeads.length,
+        salesLeads: salesLeadCount,
         applicants: applicants.length,
         convertedApplicants: convertedByEmail.size,
         conversions,
         unmatchedApplicants,
-        salesLeadsWithoutEmail: salesLeads.filter((lead) => !lead.email).length,
+        salesLeadsWithoutEmail,
         salesLeadsWithCallTaker: callTakers.size,
         sortedBySource,
         sortedByGuess,

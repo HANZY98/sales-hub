@@ -333,7 +333,7 @@ export function buildChecks(
     detail:
       `${count(totals.convertedApplicants)} applicants are at a converted state` +
       (totals.historicConversions > 0 ? `, and ${count(totals.historicConversions)} came from the historic student list` : "") +
-      `. ${count(totals.unmatchedApplicants)} converted applicants have no sales lead with the same email, so they are not counted as sales.` +
+      `. ${count(totals.unmatchedApplicants)} of them had no matching sales enquiry, so each is counted as one lead and one conversion (100%).` +
       (totals.salesLeadsWithoutEmail > 0
         ? ` ${count(totals.salesLeadsWithoutEmail)} sales leads have no email and can never be matched by email.`
         : ""),

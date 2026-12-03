@@ -106,19 +106,55 @@ describe("conversion rule", () => {
     expect(result.diagnostics.totals.conversions).toBe(1);
   });
 
-  it("does not match leads that have no email to each other", () => {
-    const result = model([infoRequest({ Email: null }), applicant({ Email: "", Lead_Status: "Totara Setting Up" })]);
-    expect(result.leads[0].result).toBe("open");
-    expect(result.diagnostics.totals.salesLeadsWithoutEmail).toBe(1);
+  it("does not match blank-email sales leads to blank-email applicants", () => {
+    const result = model([
+      infoRequest({ id: "S1", Email: null }),
+      applicant({ id: "A1", Email: "", Lead_Status: "Totara Setting Up" }),
+    ]);
+    expect(result.leads.find((entry) => entry.id === "S1")?.result).toBe("open");
+    expect(result.leads.find((entry) => entry.id === "A1")).toMatchObject({
+      result: "converted",
+      applicant: { via: "blueprint", state: "Totara Setting Up" },
+    });
+    expect(result.diagnostics.totals).toMatchObject({ conversions: 1, unmatchedApplicants: 1, salesLeadsWithoutEmail: 1 });
   });
 
-  it("reports converted applicants that have no sales lead instead of counting them", () => {
+  it("counts a converted applicant with no sales enquiry as one lead and one conversion", () => {
     const result = model([
       infoRequest({ Email: "someone.else@example.com" }),
-      applicant({ Email: "direct@example.com", Lead_Status: "Totara Setting Up" }),
+      applicant({
+        id: "A1",
+        Email: "direct@example.com",
+        Course: "HNC",
+        Lead_Source: "Application Form",
+        Owner: { name: "Admissions Team", id: "U9" },
+        Lead_Status: "Totara Setting Up",
+        Created_Time: "2026-06-01T10:00:00Z",
+      }),
+      applicant({
+        id: "A2",
+        Email: "",
+        Course: "HND",
+        Lead_Status: "Pending Applicant To Sign",
+        Created_Time: "2026-07-01T10:00:00Z",
+      }),
     ]);
-    expect(result.diagnostics.totals.conversions).toBe(0);
-    expect(result.diagnostics.totals.unmatchedApplicants).toBe(1);
+    expect(result.diagnostics.totals).toMatchObject({ conversions: 2, unmatchedApplicants: 2 });
+    const summary = summarise(result, { from: null, to: null });
+    expect(summary).toMatchObject({ total: 3, conversions: 2 });
+    const direct = summary.leads.filter((entry) => entry.email === "direct@example.com");
+    expect(direct).toHaveLength(1);
+    expect(direct[0]).toMatchObject({
+      result: "converted",
+      course: "HNC",
+      source: "Application Form",
+      owner: "Admissions Team",
+      applicant: { via: "blueprint", state: "Totara Setting Up" },
+    });
+    expect(summary.byCourse).toEqual([
+      { key: "HNC", conversions: 1 },
+      { key: "HND", conversions: 1 },
+    ]);
   });
 
   it("takes the course from the applicant when the person has converted", () => {
@@ -693,13 +729,22 @@ describe("sample data and setup check", () => {
       expect(summary.leads.every((entry) => entry.creditIds.includes(id))).toBe(true);
     }
     // Leads owned outside the sales team count for the company and for none of the three.
-    const elsewhere = company.leads.filter((entry) => entry.owner === "Marketing Team");
-    expect(elsewhere).toHaveLength(14);
+    const elsewhere = company.leads.filter(
+      (entry) => !sample.previewViewers.some((person) => entry.creditIds.includes(person.id)),
+    );
+    expect(elsewhere.some((entry) => entry.owner === "Marketing Team")).toBe(true);
+    expect(elsewhere.some((entry) => entry.owner === "Admissions Team")).toBe(true);
     const seen = new Set(perPerson.flatMap(({ summary }) => summary.leads.map((entry) => entry.id)));
     expect(seen.size).toBe(company.total - elsewhere.length);
     // Some calls are taken by someone other than the owner, so those leads count for two people.
     expect(perPerson.reduce((sum, { summary }) => sum + summary.total, 0)).toBeGreaterThan(seen.size);
-    expect(company.byOwner.map((group) => group.key).sort()).toEqual(["Demi", "Jonah", "Marketing Team", "Sarah"]);
+    expect(company.byOwner.map((group) => group.key).sort()).toEqual([
+      "Admissions Team",
+      "Demi",
+      "Jonah",
+      "Marketing Team",
+      "Sarah",
+    ]);
 
     // The company view lists only the sales team, and only their tasks.
     const team = salesTeam(built.people, buildTasks(sample.tasks, HUB_CONFIG, now), director, HUB_CONFIG.team);
