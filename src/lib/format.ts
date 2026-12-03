@@ -47,24 +47,28 @@ export function formatValue(value: unknown): string {
   return String(value);
 }
 
-export type RangeKey = "day" | "week" | "month" | "year";
+export type RangeKey = "day" | "week" | "month" | "year" | "all";
 
 export const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
   { key: "day", label: "Day" },
   { key: "week", label: "Week" },
   { key: "month", label: "Month" },
   { key: "year", label: "Year" },
+  { key: "all", label: "All time" },
 ];
 
 /**
  * The current day, week, month or year, from its start up to now.
- * Weeks start on Monday.
+ * Weeks start on Monday. "all" has no start, so nothing is left out,
+ * including records that carry no date.
  */
 export function rangeFor(key: RangeKey, now: Date): DateRange {
   const year = now.getFullYear();
   const month = now.getMonth();
   const day = now.getDate();
   switch (key) {
+    case "all":
+      return { from: null, to: null };
     case "day":
       return { from: new Date(year, month, day), to: null };
     case "week": {
@@ -80,6 +84,7 @@ export function rangeFor(key: RangeKey, now: Date): DateRange {
 
 /** Plain description of the period, shown beside the drop-down. */
 export function describeRange(key: RangeKey, range: DateRange): string {
+  if (key === "all") return "all dates";
   if (key === "day") return `Today, ${fmtDate(range.from)}`;
   return `${fmtDate(range.from)} to today`;
 }

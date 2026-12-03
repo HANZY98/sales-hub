@@ -256,6 +256,17 @@ describe("report figures", () => {
     expect(rangeFor("week", now)).toEqual({ from: new Date(2026, 10, 30), to: null });
     expect(rangeFor("month", now)).toEqual({ from: new Date(2026, 11, 1), to: null });
     expect(rangeFor("year", now)).toEqual({ from: new Date(2026, 0, 1), to: null });
+    expect(rangeFor("all", now)).toEqual({ from: null, to: null });
+  });
+
+  it("counts every lead under All time, including one with no date", () => {
+    const now = new Date(2026, 11, 2, 15, 4);
+    const undated = infoRequest({ Email: "undated@example.com", Created_Time: null });
+    const old = infoRequest({ Email: "old@example.com", Created_Time: "2020-03-01T10:00:00Z" });
+    const built = model([...records, undated, old]);
+    expect(summarise(built, rangeFor("all", now)).total).toBe(model(records).leads.length + 2);
+    expect(summarise(built, rangeFor("year", now)).leads.map((entry) => entry.email)).not.toContain("old@example.com");
+    expect(summarise(built, rangeFor("year", now)).leads.map((entry) => entry.email)).not.toContain("undated@example.com");
   });
 
   it("treats Monday as the first day of the week, including on a Sunday", () => {
