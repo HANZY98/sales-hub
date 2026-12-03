@@ -259,6 +259,13 @@ export function buildChecks(
           detail: `Expected a field with the API name ${diagnostics.sourceApi}. Lead sources will show as "Not set".`,
         },
   );
+  for (const group of config.sourceGroups) {
+    checks.push({
+      level: "info",
+      title: `Lead sources counted together as "${group.name}"`,
+      detail: `Leads whose source is ${quoted(group.sources)} are reported under "${group.name}". Nothing is changed in Zoho.`,
+    });
+  }
 
   if (diagnostics.courseField) {
     const others = diagnostics.courseCandidates.filter((field) => field !== diagnostics.courseField).map(fieldLabel);

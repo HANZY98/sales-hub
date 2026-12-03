@@ -285,6 +285,20 @@ export function classifyLayout(name: string, config: HubConfig): LayoutKind {
   return "other";
 }
 
+/**
+ * The name a lead source is reported under. Sources listed together in the
+ * settings are the same thing under different names, and are counted as one.
+ * Capitals, spacing and punctuation are ignored when matching.
+ */
+export function sourceName(source: string, config: HubConfig): string {
+  const wanted = norm(source);
+  if (!wanted) return source;
+  const group = config.sourceGroups.find(
+    (entry) => norm(entry.name) === wanted || entry.sources.some((other) => norm(other) === wanted),
+  );
+  return group ? group.name : source;
+}
+
 /** Sorts a lead by its lead source, for leads whose layout name is not recognised. */
 export function classifySource(source: string, config: HubConfig): LayoutKind {
   if (!source) return "other";
@@ -460,7 +474,7 @@ export function buildModel(input: {
         id: String(record.id),
         name: recordName(record),
         email,
-        source: plainValue(record[names.source]),
+        source: sourceName(source, config),
         owner: owner.name,
         ownerId: owner.id,
         callTaker: taker.name,

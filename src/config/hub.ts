@@ -15,6 +15,12 @@ export interface HubConfig {
    */
   salesSourcePatterns: string[];
   admissionsSourcePatterns: string[];
+  /**
+   * Lead sources that are the same thing under different names. Their leads
+   * are counted together and shown under `name`. Nothing is changed in Zoho;
+   * the Setup check still lists each source as Zoho has it.
+   */
+  sourceGroups: { name: string; sources: string[] }[];
   /** Admissions New Blueprint states that count as a sale. */
   convertedStates: string[];
   /** Field API names. null means the hub finds the field itself. */
@@ -75,6 +81,9 @@ export const HUB_CONFIG: HubConfig = {
   // The two lead sources in the CRM today: "Information Requests" and "Application Form".
   salesSourcePatterns: ["information request", "info request"],
   admissionsSourcePatterns: ["application form"],
+
+  // The CRM has the same source under two names: "Information Requests" and "Info Request".
+  sourceGroups: [{ name: "Information Requests", sources: ["Info Request", "Info Requests", "Information Request"] }],
 
   // An applicant at any of these states, with the same email as a sales lead,
   // is a conversion. Spacing and punctuation are ignored when matching.

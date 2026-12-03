@@ -241,6 +241,22 @@ describe("report figures", () => {
     ]);
   });
 
+  it("counts Info Request and Information Requests as one source, named Information Requests", () => {
+    const built = model([
+      infoRequest({ Email: "a@example.com", Lead_Source: "Information Requests" }),
+      infoRequest({ Email: "b@example.com", Lead_Source: "Info Request" }),
+      infoRequest({ Email: "c@example.com", Lead_Source: "info  request" }),
+      infoRequest({ Email: "d@example.com", Lead_Source: "Chat" }),
+      applicant({ Email: "b@example.com", Lead_Status: "Totara Setting Up" }),
+    ]);
+    expect(summarise(built, { from: null, to: null }).bySource).toEqual([
+      { key: "Information Requests", leads: 3, conversions: 1, rate: 1 / 3 },
+      { key: "Chat", leads: 1, conversions: 0, rate: 0 },
+    ]);
+    // The Setup check still lists each source as Zoho has it.
+    expect(built.diagnostics.groups.map((group) => group.source).sort()).toContain("Info Request");
+  });
+
   it("only counts leads received inside the date range", () => {
     const november = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
     const summary = summarise(model(records), november);
