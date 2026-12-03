@@ -716,13 +716,23 @@ function ranked<T extends GroupStat>(groups: Iterable<T>): T[] {
 function groupStats(leads: Lead[], keyOf: (lead: Lead) => string): GroupStat[] {
   const groups = new Map<string, GroupStat>();
   for (const lead of leads) {
-    const key = keyOf(lead) || "Not set";
+    const key = keyOf(lead).trim();
+    // Leave blank and "Not set" out of the ranking; they still count in the totals.
+    if (!key || norm(key) === "notset") continue;
     const group = groups.get(key) ?? { key, leads: 0, conversions: 0, rate: 0 };
     group.leads++;
     if (lead.result === "converted") group.conversions++;
     groups.set(key, group);
   }
   return ranked(groups.values());
+}
+
+/** Course names that should not appear in Conversions by course. */
+function courseLabel(course: string): string | null {
+  const key = course.trim();
+  if (!key) return null;
+  if (norm(key) === "notset" || norm(key) === "na") return null;
+  return key;
 }
 
 /**
@@ -757,7 +767,8 @@ export function summarise(model: HubModel, range: DateRange, personId: string | 
 
   const courses = new Map<string, number>();
   for (const lead of converted) {
-    const key = lead.course || "Not set";
+    const key = courseLabel(lead.course);
+    if (!key) continue;
     courses.set(key, (courses.get(key) ?? 0) + 1);
   }
 

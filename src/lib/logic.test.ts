@@ -300,6 +300,27 @@ describe("report figures", () => {
     expect(built.diagnostics.totals).toMatchObject({ conversions: 1, historicConversions: 0, historicUnmatched: 1 });
   });
 
+  it("leaves blank, Not set and N/A out of lead sources and conversions by course", () => {
+    const built = model([
+      infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Course: "HNC" }),
+      infoRequest({ Email: "b@example.com", Lead_Source: "", Course: "" }),
+      infoRequest({ Email: "c@example.com", Lead_Source: "Not set", Course: "N/A" }),
+      infoRequest({ Email: "d@example.com", Lead_Source: "Google", Course: "HND" }),
+      applicant({ Email: "a@example.com", Course: "HNC", Lead_Status: "Totara Setting Up" }),
+      applicant({ Email: "b@example.com", Course: "", Lead_Status: "Totara Setting Up" }),
+      applicant({ Email: "c@example.com", Course: "N/A", Lead_Status: "Totara Setting Up" }),
+      applicant({ Email: "d@example.com", Course: "HND", Lead_Status: "Pending Applicant To Sign" }),
+    ]);
+    const summary = summarise(built, { from: null, to: null });
+    expect(summary.total).toBe(4);
+    expect(summary.conversions).toBe(4);
+    expect(summary.bySource.map((group) => group.key)).toEqual(["ELCAS", "Google"]);
+    expect(summary.byCourse).toEqual([
+      { key: "HNC", conversions: 1 },
+      { key: "HND", conversions: 1 },
+    ]);
+  });
+
   it("counts Info Request and Information Requests as one source, named Information Requests", () => {
     const built = model([
       infoRequest({ Email: "a@example.com", Lead_Source: "Information Requests" }),
