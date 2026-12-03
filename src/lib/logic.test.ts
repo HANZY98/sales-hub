@@ -70,7 +70,7 @@ describe("conversion rule", () => {
       "Pending Applicant To Sign",
       "Totara Setting Up",
       "Enrolled Finished Admissions Process",
-      "Enrole/Finished Admissions Process",
+      "Enrolled/Finished Admissions Process",
     ]) {
       const result = model([infoRequest({ Email: "jo@example.com" }), applicant({ Email: "jo@example.com", Lead_Status: state })]);
       expect(result.leads[0].result).toBe("converted");

@@ -86,14 +86,13 @@ export const HUB_CONFIG: HubConfig = {
   sourceGroups: [{ name: "Information Requests", sources: ["Info Request", "Info Requests", "Information Request"] }],
 
   // An applicant at any of these states is a conversion. Spacing and
-  // punctuation are ignored when matching, so "Enrolled/Finished…" and
-  // "Enrole/Finished…" both match the finished state.
+  // punctuation are ignored when matching, so "Enrolled/Finished…" matches
+  // "Enrolled Finished Admissions Process".
   convertedStates: [
     "Preparing Enrolment Contract",
     "Pending Applicant To Sign",
     "Totara Setting Up",
     "Enrolled Finished Admissions Process",
-    "Enrole/Finished Admissions Process",
   ],
 
   fields: {
