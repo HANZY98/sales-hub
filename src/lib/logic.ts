@@ -4,6 +4,7 @@
  * can be tested on its own.
  */
 import type { HubConfig } from "../config/hub";
+import { sha256 } from "./sha256";
 import type { Viewer, ZohoField, ZohoRecord } from "./types";
 
 export type LeadResult = "converted" | "duplicate" | "open";
@@ -318,6 +319,12 @@ export function resolveAccess(viewer: Viewer | null, config: HubConfig): Access 
   const email = normEmail(viewer.email);
   if (email && rules.companyViewEmails.some((entry) => normEmail(entry) === email)) {
     return { level: "company", reason: "Company view: this email is listed for it in the hub settings." };
+  }
+  if (email && rules.companyViewEmailHashes.length > 0) {
+    const fingerprint = sha256(email);
+    if (rules.companyViewEmailHashes.some((entry) => entry.trim().toLowerCase() === fingerprint)) {
+      return { level: "company", reason: "Company view: this sign-in is listed for it in the hub settings." };
+    }
   }
   const role = includesAny(viewer.roleName, rules.companyViewRoles);
   if (role) {

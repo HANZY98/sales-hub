@@ -34,8 +34,14 @@ export interface HubConfig {
     companyViewRoles: string[];
     /** Zoho profile names that see the whole company, so an administrator can check every view. */
     companyViewProfiles: string[];
-    /** Sign-in emails that see the whole company whatever their role. This file is public, so prefer roles. */
+    /** Sign-in emails that see the whole company whatever their role. This file is public, so prefer the fingerprints below. */
     companyViewEmails: string[];
+    /**
+     * The same, without publishing the address: the SHA-256 of the email in
+     * lower case with no spaces. To make one, run in a terminal:
+     *   printf 'name@example.com' | shasum -a 256
+     */
+    companyViewEmailHashes: string[];
   };
   tasks: {
     /** CRM module that holds tasks. */
@@ -80,10 +86,14 @@ export const HUB_CONFIG: HubConfig = {
   },
 
   access: {
-    // The Sales Director's Zoho role. Any role with "director" in its name matches.
+    // Any role with "director" in its name matches. In the CRM today the Sales
+    // Director and the sales colleagues all have the role "Sales", so the
+    // director is recognised by her sign-in instead (see the fingerprint below).
     companyViewRoles: ["director"],
     companyViewProfiles: ["administrator"],
     companyViewEmails: [],
+    // The Sales Director's sign-in.
+    companyViewEmailHashes: ["4afa0067022d165d38cfb3051c30c6aa115cee264d126361a8af43a22595d3a0"],
   },
 
   tasks: {

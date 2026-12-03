@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { HUB_CONFIG, type HubConfig } from "../config/hub";
 import { buildChecks } from "./checks";
@@ -15,6 +16,7 @@ import {
   summariseTasks,
 } from "./logic";
 import type { HubData, Viewer, ZohoField, ZohoRecord } from "./types";
+import { sha256 } from "./sha256";
 import { toViewer } from "./zoho";
 
 const STATE_FIELD: ZohoField = {
@@ -287,6 +289,31 @@ describe("who sees what", () => {
   it("can give the company view to a listed email, ignoring capitals", () => {
     const config = { ...HUB_CONFIG, access: { ...HUB_CONFIG.access, companyViewEmails: ["Someone@Example.com"] } };
     expect(resolveAccess(viewer({ email: "someone@example.com", roleName: "Sales Colleague" }), config).level).toBe("company");
+  });
+
+  it("gives everyone on the shared Sales role their own view unless their sign-in is listed", () => {
+    const fingerprint = createHash("sha256").update("director@example.com").digest("hex");
+    const config = { ...HUB_CONFIG, access: { ...HUB_CONFIG.access, companyViewEmailHashes: [fingerprint.toUpperCase()] } };
+    const colleague = viewer({ email: "colleague@example.com", roleName: "Sales", profileName: "Sales Profile" });
+    const director = viewer({ email: " Director@Example.com ", roleName: "Sales", profileName: "Admissions Profile" });
+    const admissions = viewer({ email: "admissions@example.com", roleName: "Sales", profileName: "Admissions Profile" });
+    expect(resolveAccess(colleague, config).level).toBe("own");
+    expect(resolveAccess(director, config).level).toBe("company");
+    expect(resolveAccess(admissions, config).level).toBe("own");
+    expect(resolveAccess(viewer({ email: "" }), config).level).toBe("own");
+  });
+
+  it("lists sign-ins in the settings as fingerprints, never as addresses", () => {
+    expect(HUB_CONFIG.access.companyViewEmails).toEqual([]);
+    for (const entry of HUB_CONFIG.access.companyViewEmailHashes) expect(entry).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("works out the same fingerprint as the standard SHA-256", () => {
+    expect(sha256("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    for (const length of [0, 1, 20, 55, 56, 57, 63, 64, 65, 119, 120, 200]) {
+      const text = "é@x.org".repeat(40).slice(0, length);
+      expect(sha256(text)).toBe(createHash("sha256").update(text).digest("hex"));
+    }
   });
 
   it("reads the signed-in user from Zoho, and treats a user without an id as unknown", () => {
