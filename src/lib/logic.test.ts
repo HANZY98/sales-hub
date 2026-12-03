@@ -355,6 +355,20 @@ describe("report figures", () => {
     expect(rangeFor("all", now)).toEqual({ from: null, to: null });
   });
 
+  it("treats a custom date range as inclusive on both ends", () => {
+    const range = rangeFor("custom", new Date(2026, 11, 2), {
+      from: new Date(2026, 10, 1),
+      to: new Date(2026, 10, 30),
+    });
+    expect(range.from).toEqual(new Date(2026, 10, 1));
+    expect(range.to).toEqual(new Date(2026, 11, 1));
+    const swapped = rangeFor("custom", new Date(2026, 11, 2), {
+      from: new Date(2026, 10, 30),
+      to: new Date(2026, 10, 1),
+    });
+    expect(swapped).toEqual(range);
+  });
+
   it("counts every lead under All time, including one with no date", () => {
     const now = new Date(2026, 11, 2, 15, 4);
     const undated = infoRequest({ Email: "undated@example.com", Created_Time: null });

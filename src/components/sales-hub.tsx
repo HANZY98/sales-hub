@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import logo from "@/assets/unicourse-logo.png";
 import { HUB_CONFIG } from "@/config/hub";
 import { buildChecks } from "@/lib/checks";
-import { describeRange, fmtTime, RANGE_OPTIONS, rangeFor, type RangeKey } from "@/lib/format";
+import { describeRange, fmtTime, rangeFor, type CustomRange, type RangeKey } from "@/lib/format";
 import { sampleHistoricStudents } from "@/lib/demo";
 import { loadHistoricStudents } from "@/lib/historic";
 import { buildModel, buildTasks, resolveAccess, salesTeam, summarise, summariseTasks, type Access } from "@/lib/logic";
@@ -13,6 +13,7 @@ import type { HubData, Viewer } from "@/lib/types";
 import { describeError, HubLoadError, loadHubData } from "@/lib/zoho";
 import { LeadsView } from "./leads";
 import { Overview } from "./overview";
+import { PeriodPicker } from "./period-picker";
 import { SetupCheck } from "./setup-check";
 import { TasksView } from "./tasks";
 import { inputClass } from "./ui";
@@ -46,6 +47,8 @@ function Ready({
   setTab,
   period,
   setPeriod,
+  customRange,
+  setCustomRange,
   personId,
   setPersonId,
   setPreviewAs,
@@ -57,6 +60,8 @@ function Ready({
   setTab: (tab: Tab) => void;
   period: RangeKey;
   setPeriod: (period: RangeKey) => void;
+  customRange: CustomRange | null;
+  setCustomRange: (range: CustomRange) => void;
   personId: string;
   setPersonId: (id: string) => void;
   setPreviewAs: (id: string) => void;
@@ -74,7 +79,7 @@ function Ready({
   const { people } = team;
   const teamIds = useMemo(() => new Set(people.map((person) => person.id)), [people]);
   const checks = useMemo(() => buildChecks(data, model, HUB_CONFIG, viewer, team), [data, model, viewer, team]);
-  const range = useMemo(() => rangeFor(period, data.loadedAt), [period, data.loadedAt]);
+  const range = useMemo(() => rangeFor(period, data.loadedAt, customRange), [period, data.loadedAt, customRange]);
 
   const company = access.level === "company";
   // The company view covers the sales team's tasks. Anyone else sees the tasks
@@ -153,18 +158,20 @@ function Ready({
           ) : (
             <p className="font-display text-base font-bold text-navy">Your leads and tasks</p>
           )}
-          <label className="flex items-center gap-2 text-sm font-medium text-charcoal">
-            Period
-            <select value={period} onChange={(event) => setPeriod(event.target.value as RangeKey)} className={inputClass}>
-              {RANGE_OPTIONS.map((option) => (
-                <option key={option.key} value={option.key}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex items-center gap-2 text-sm font-medium text-charcoal">
+            <span id="period-label">Period</span>
+            <PeriodPicker
+              period={period}
+              custom={customRange}
+              onPeriod={setPeriod}
+              onCustom={(next) => {
+                setCustomRange(next);
+                setPeriod("custom");
+              }}
+            />
+          </div>
           <p className="text-sm text-mute">
-            {tab === "tasks" ? "Tasks completed" : "Leads received"}: {describeRange(period, range)}
+            {tab === "tasks" ? "Tasks completed" : "Leads received"}: {describeRange(period, range, customRange)}
           </p>
         </div>
       ) : null}
@@ -211,6 +218,7 @@ export function SalesHub() {
   const [tab, setTab] = useState<Tab>("overview");
   // Kept here so the choices survive a refresh.
   const [period, setPeriod] = useState<RangeKey>("month");
+  const [customRange, setCustomRange] = useState<CustomRange | null>(null);
   const [personId, setPersonId] = useState(WHOLE_COMPANY);
   const [previewAs, setPreviewAs] = useState("");
 
@@ -317,6 +325,8 @@ export function SalesHub() {
             setTab={setTab}
             period={period}
             setPeriod={setPeriod}
+            customRange={customRange}
+            setCustomRange={setCustomRange}
             personId={personId}
             setPersonId={setPersonId}
             setPreviewAs={setPreviewAs}

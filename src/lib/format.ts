@@ -47,9 +47,15 @@ export function formatValue(value: unknown): string {
   return String(value);
 }
 
-export type RangeKey = "day" | "week" | "month" | "year" | "all";
+export type RangeKey = "day" | "week" | "month" | "year" | "all" | "custom";
 
-export const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
+/** Inclusive calendar dates chosen for a custom period. */
+export interface CustomRange {
+  from: Date;
+  to: Date;
+}
+
+export const RANGE_OPTIONS: { key: Exclude<RangeKey, "custom">; label: string }[] = [
   { key: "day", label: "Day" },
   { key: "week", label: "Week" },
   { key: "month", label: "Month" },
@@ -57,12 +63,30 @@ export const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
   { key: "all", label: "All time" },
 ];
 
+/** Midnight on this calendar day, in local time. */
+export function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+/** The day after this calendar day, at midnight. Used as an exclusive end. */
+export function dayAfter(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+}
+
 /**
  * The current day, week, month or year, from its start up to now.
  * Weeks start on Monday. "all" has no start, so nothing is left out,
- * including records that carry no date.
+ * including records that carry no date. "custom" needs the chosen dates.
  */
-export function rangeFor(key: RangeKey, now: Date): DateRange {
+export function rangeFor(key: RangeKey, now: Date, custom: CustomRange | null = null): DateRange {
+  if (key === "custom") {
+    if (!custom) return rangeFor("month", now);
+    const from = startOfDay(custom.from);
+    const to = startOfDay(custom.to);
+    const first = from <= to ? from : to;
+    const last = from <= to ? to : from;
+    return { from: first, to: dayAfter(last) };
+  }
   const year = now.getFullYear();
   const month = now.getMonth();
   const day = now.getDate();
@@ -82,9 +106,32 @@ export function rangeFor(key: RangeKey, now: Date): DateRange {
   }
 }
 
+/** Short label for the Period control itself. */
+export function periodLabel(key: RangeKey, custom: CustomRange | null): string {
+  if (key === "custom" && custom) {
+    const from = startOfDay(custom.from);
+    const to = startOfDay(custom.to);
+    const first = from <= to ? from : to;
+    const last = from <= to ? to : from;
+    if (first.getTime() === last.getTime()) return fmtDate(first);
+    return `${fmtDate(first)} – ${fmtDate(last)}`;
+  }
+  if (key === "custom") return "Date range";
+  return RANGE_OPTIONS.find((option) => option.key === key)?.label ?? "Period";
+}
+
 /** Plain description of the period, shown beside the drop-down. */
-export function describeRange(key: RangeKey, range: DateRange): string {
+export function describeRange(key: RangeKey, range: DateRange, custom: CustomRange | null = null): string {
   if (key === "all") return "all dates";
+  if (key === "custom") {
+    if (!custom) return "choose dates";
+    const from = startOfDay(custom.from);
+    const to = startOfDay(custom.to);
+    const first = from <= to ? from : to;
+    const last = from <= to ? to : from;
+    if (first.getTime() === last.getTime()) return fmtDate(first);
+    return `${fmtDate(first)} to ${fmtDate(last)}`;
+  }
   if (key === "day") return `Today, ${fmtDate(range.from)}`;
   return `${fmtDate(range.from)} to today`;
 }
