@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { LeadResult } from "@/lib/logic";
+import { InfoTip } from "./info-tip";
 
 /** White card with a title bar. */
 export function Panel({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
@@ -14,11 +15,29 @@ export function Panel({ title, hint, children }: { title: string; hint?: string;
   );
 }
 
-/** One headline figure with a short explanation under it. */
-export function Kpi({ label, value, note, tone }: { label: string; value: string; note: string; tone: string }) {
+/**
+ * One headline figure with a short explanation under it. `info` adds an "i"
+ * symbol next to the heading that shows a longer explanation on hover.
+ */
+export function Kpi({
+  label,
+  value,
+  note,
+  tone,
+  info,
+}: {
+  label: string;
+  value: string;
+  note: string;
+  tone: string;
+  info?: ReactNode;
+}) {
   return (
-    <div className="rounded-xl border border-line bg-white p-5">
-      <p className="text-[13px] font-medium text-body">{label}</p>
+    <div className="relative rounded-xl border border-line bg-white p-5">
+      <div className="flex items-center gap-1.5">
+        <p className="text-[13px] font-medium text-body">{label}</p>
+        {info ? <InfoTip label={`How the ${label.toLowerCase()} figure is worked out`}>{info}</InfoTip> : null}
+      </div>
       <p className={`mt-2 font-display text-4xl font-extrabold tracking-tight tabular-nums ${tone}`}>{value}</p>
       <p className="mt-1.5 text-xs text-mute">{note}</p>
     </div>

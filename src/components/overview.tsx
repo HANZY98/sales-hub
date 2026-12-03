@@ -155,20 +155,75 @@ export function Overview({
               : "Leads on the sales layout"
           }
           tone="text-navy"
+          info={
+            <>
+              <span className="block">
+                Sales enquiries created in this period. A repeat enquiry from the same person counts as another lead. A
+                converted applicant with no sales enquiry counts as one lead.
+              </span>
+              <span className="block">
+                <strong className="font-semibold text-navy">Example:</strong> Jo enquires on 3 November and again on 20
+                November. That is two leads received in November.
+              </span>
+            </>
+          }
         />
         <Kpi
           label="Conversions"
           value={num(summary.conversions)}
           note="First moved into Preparing Enrolment Contract in this period"
           tone="text-good"
+          info={
+            <>
+              <span className="block">
+                Each person counts once, in the period they first moved into Preparing Enrolment Contract on the Admissions
+                Blueprint. The date of their enquiry does not matter. Students matched from the historic list count on
+                their course start date.
+              </span>
+              <span className="block">
+                <strong className="font-semibold text-navy">Example:</strong> Jo enquired on 20 September and moved into
+                Preparing Enrolment Contract on 12 November. Jo is one conversion in November, not September.
+              </span>
+            </>
+          }
         />
         <Kpi
           label="Conversion rate"
           value={pct(summary.rate, summary.total)}
           note="Period conversions ÷ leads received"
           tone="text-brand-strong"
+          info={
+            <>
+              <span className="block">
+                Conversions in this period divided by leads received in this period.
+              </span>
+              <span className="block">
+                <strong className="font-semibold text-navy">Example:</strong> 100 leads received and 20 conversions in the
+                month is 20 ÷ 100 = 20.0%.
+              </span>
+              <span className="block">
+                A conversion can come from an enquiry received in an earlier period, so the rate can be over 100%.
+              </span>
+            </>
+          }
         />
-        <Kpi label="Still open" value={num(summary.open)} note="Not converted yet" tone="text-navy" />
+        <Kpi
+          label="Still open"
+          value={num(summary.open)}
+          note="Not converted yet"
+          tone="text-navy"
+          info={
+            <>
+              <span className="block">
+                Leads received in this period that have not converted and are not a repeat enquiry.
+              </span>
+              <span className="block">
+                <strong className="font-semibold text-navy">Example:</strong> 85 leads received, 5 of them converted and 3
+                are repeat enquiries. 85 − 5 − 3 = 77 still open.
+              </span>
+            </>
+          }
+        />
       </div>
 
       {whole ? (
