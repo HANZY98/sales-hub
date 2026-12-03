@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "src" / "data" / "historic-students.json"
-DEFAULT_XLSX = Path.home() / "Downloads" / "Students_Mapped.xlsx"
+DEFAULT_XLSX = Path.home() / "Downloads" / "Last_3_years_Mapped_Cleaned.xlsx"
 
 
 def sha256(text: str) -> str:
