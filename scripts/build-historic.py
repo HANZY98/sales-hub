@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "src" / "data" / "historic-students.json"
-DEFAULT_XLSX = Path.home() / "Downloads" / "Students.xlsx"
+DEFAULT_XLSX = Path.home() / "Downloads" / "Students_Mapped.xlsx"
 
 
 def sha256(text: str) -> str:
@@ -76,13 +76,22 @@ def main() -> int:
     header = [str(cell or "").strip() for cell in rows[0]]
 
     def col(*names: str) -> int:
-        wanted = {name.lower() for name in names}
+        wanted = {name.lower().strip() for name in names}
         for index, title in enumerate(header):
             if title.lower().strip() in wanted:
                 return index
         raise SystemExit(f"Missing column. Need one of {names}. Found: {header}")
 
-    i_name, i_email, i_phone, i_course = col("Full Name"), col("Email"), col("Phone"), col("Course", "Course ")
+    def course_col() -> int:
+        # Use the mapped "Course" column only. Never the original/code column.
+        for index, title in enumerate(header):
+            cleaned = title.lower().strip()
+            if cleaned == "course":
+                return index
+        raise SystemExit(f'Missing the "Course" column. Found: {header}')
+
+    i_name, i_email, i_phone, i_course = col("Full Name"), col("Email"), col("Phone"), course_col()
+    print(f'Using course column: {header[i_course]!r} (ignoring any original-course column)')
     students = []
     for row in rows[1:]:
         if not row or not any(cell not in (None, "") for cell in row):
