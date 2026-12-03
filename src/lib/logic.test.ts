@@ -65,14 +65,20 @@ describe("conversion rule", () => {
   });
 
   it("still counts the sale after the applicant moves on to later states", () => {
-    for (const state of ["Totara Setting Up", "Enrolled Finished Admissions Process"]) {
+    for (const state of [
+      "Preparing Enrolment Contract",
+      "Pending Applicant To Sign",
+      "Totara Setting Up",
+      "Enrolled Finished Admissions Process",
+      "Enrole/Finished Admissions Process",
+    ]) {
       const result = model([infoRequest({ Email: "jo@example.com" }), applicant({ Email: "jo@example.com", Lead_Status: state })]);
       expect(result.leads[0].result).toBe("converted");
     }
   });
 
-  it("does not count states before the contract, or rejected applicants", () => {
-    for (const state of ["Waiting On Applicant To Pay", "Preparing Enrolment Contract", "Applicant Rejected"]) {
+  it("does not count states before preparing the contract, or rejected applicants", () => {
+    for (const state of ["Waiting On Applicant To Pay", "Invoice Needed", "Applicant Rejected"]) {
       const result = model([infoRequest({ Email: "jo@example.com" }), applicant({ Email: "jo@example.com", Lead_Status: state })]);
       expect(result.leads[0].result).toBe("open");
     }

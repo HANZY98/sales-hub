@@ -85,9 +85,16 @@ export const HUB_CONFIG: HubConfig = {
   // The CRM has the same source under two names: "Information Requests" and "Info Request".
   sourceGroups: [{ name: "Information Requests", sources: ["Info Request", "Info Requests", "Information Request"] }],
 
-  // An applicant at any of these states, with the same email as a sales lead,
-  // is a conversion. Spacing and punctuation are ignored when matching.
-  convertedStates: ["Pending Applicant To Sign", "Totara Setting Up", "Enrolled Finished Admissions Process"],
+  // An applicant at any of these states is a conversion. Spacing and
+  // punctuation are ignored when matching, so "Enrolled/Finished…" and
+  // "Enrole/Finished…" both match the finished state.
+  convertedStates: [
+    "Preparing Enrolment Contract",
+    "Pending Applicant To Sign",
+    "Totara Setting Up",
+    "Enrolled Finished Admissions Process",
+    "Enrole/Finished Admissions Process",
+  ],
 
   fields: {
     email: "Email",
