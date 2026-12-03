@@ -229,6 +229,26 @@ export function buildSampleData(now: Date): {
     }
   }
 
+  // Enquiries still with a shared owner rather than one of the sales team, as the real CRM has.
+  for (let n = 0; n < 14; n++) {
+    const days = Math.floor(random() * 45);
+    add(infoRequest, {
+      First_Name: pick(FIRST),
+      Last_Name: pick(LAST),
+      Email: `sample.unassigned${n + 1}@example.com`,
+      Phone: `01632 97${String(1000 + n).slice(-4)}`,
+      Lead_Source: pickSource().name,
+      Course: pick(COURSES),
+      Call_Requested: false,
+      Call_Taken_By: null,
+      Enquiry: "Sample enquiry text for layout preview.",
+      Lead_Status: null,
+      Owner: { name: "Marketing Team", id: "U8" },
+      Created_Time: daysAgo(days),
+      Modified_Time: daysAgo(days),
+    });
+  }
+
   // People who applied without sending an enquiry first.
   for (let j = 0; j < 7; j++) {
     add(admissions, {

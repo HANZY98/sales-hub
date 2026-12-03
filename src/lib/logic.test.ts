@@ -490,6 +490,33 @@ describe("tasks", () => {
     expect(team.people.map((person) => person.name)).toEqual(["Ann", "Bob", "Cat"]);
     expect(team.tasks).toHaveLength(6);
     expect(team.leftOut).toEqual([]);
+    expect(team.notFound).toEqual([]);
+  });
+
+  it("limits the team to the names listed in the settings, by first or full name", () => {
+    const owners = [
+      { id: "U1", name: "Demi Clarke" },
+      { id: "U2", name: "Marketing Team" },
+      { id: "U3", name: "Sarah Carter" },
+      { id: "U4", name: "Sarah-Jane Other" },
+      { id: "U5", name: "Demitri Else" },
+    ];
+    const team = salesTeam(owners, [], { id: "U9", name: "Nikitha Admin" }, ["demi", "Jonah", " Sarah Carter ", ""]);
+    expect(team.people).toEqual([
+      { id: "U1", name: "Demi Clarke" },
+      { id: "U3", name: "Sarah Carter" },
+    ]);
+    expect(team.notFound).toEqual(["Jonah"]);
+  });
+
+  it("finds a listed team member who owns tasks but no leads, and leaves an unlisted viewer out", () => {
+    const team = salesTeam(leads, tasks, { id: "U3", name: "Cat" }, ["Bob"]);
+    expect(team.people).toEqual([{ id: "U2", name: "Bob" }]);
+    expect(team.tasks.map((task) => task.owner)).toEqual(["Bob", "Bob", "Bob"]);
+    expect(team.leftOut).toEqual([{ name: "Ann", tasks: 3 }]);
+
+    const signedIn = salesTeam([], [], { id: "U7", name: "Jonah Smith" }, ["Jonah"]);
+    expect(signedIn.people).toEqual([{ id: "U7", name: "Jonah Smith" }]);
   });
 });
 
@@ -544,11 +571,23 @@ describe("sample data and setup check", () => {
       expect(summary.total).toBeGreaterThan(0);
       expect(summary.leads.every((entry) => entry.creditIds.includes(id))).toBe(true);
     }
+    // Leads owned outside the sales team count for the company and for none of the three.
+    const elsewhere = company.leads.filter((entry) => entry.owner === "Marketing Team");
+    expect(elsewhere).toHaveLength(14);
     const seen = new Set(perPerson.flatMap(({ summary }) => summary.leads.map((entry) => entry.id)));
-    expect(seen.size).toBe(company.total);
+    expect(seen.size).toBe(company.total - elsewhere.length);
     // Some calls are taken by someone other than the owner, so those leads count for two people.
-    expect(perPerson.reduce((sum, { summary }) => sum + summary.total, 0)).toBeGreaterThan(company.total);
-    expect(company.byOwner.map((group) => group.key).sort()).toEqual(["Demi", "Jonah", "Sarah"]);
+    expect(perPerson.reduce((sum, { summary }) => sum + summary.total, 0)).toBeGreaterThan(seen.size);
+    expect(company.byOwner.map((group) => group.key).sort()).toEqual(["Demi", "Jonah", "Marketing Team", "Sarah"]);
+
+    // The company view lists only the sales team, and only their tasks.
+    const team = salesTeam(built.people, buildTasks(sample.tasks, HUB_CONFIG, now), director, HUB_CONFIG.team);
+    expect(team.people.map((person) => person.name)).toEqual(["Demi", "Jonah", "Sarah"]);
+    expect(team.tasks).toHaveLength(70);
+    expect(team.leftOut).toEqual([{ name: "Admissions Team", tasks: 5 }]);
+    expect(team.notFound).toEqual([]);
+    const teamCheck = buildChecks(data, built, HUB_CONFIG, director, team).find((check) => check.title.startsWith("Sales team"));
+    expect(teamCheck).toMatchObject({ level: "ok", title: "Sales team: Demi, Jonah, Sarah" });
 
     const tasks = buildTasks(sample.tasks, HUB_CONFIG, now);
     const own = summariseTasks(tasks, everything, adviser.id);

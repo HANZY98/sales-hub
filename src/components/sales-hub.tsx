@@ -61,15 +61,17 @@ function Ready({
     () => buildModel({ config: HUB_CONFIG, fields: data.fields, records: data.records, viewer }),
     [data, viewer],
   );
-  const team = useMemo(
-    () => salesTeam(model.people, buildTasks(data.tasks, HUB_CONFIG, data.loadedAt), viewer),
-    [model, data, viewer],
-  );
-  const { people, tasks } = team;
-  const checks = useMemo(() => buildChecks(data, model, HUB_CONFIG, viewer, team.leftOut), [data, model, viewer, team]);
+  const allTasks = useMemo(() => buildTasks(data.tasks, HUB_CONFIG, data.loadedAt), [data]);
+  const team = useMemo(() => salesTeam(model.people, allTasks, viewer, HUB_CONFIG.team), [model, allTasks, viewer]);
+  const { people } = team;
+  const teamIds = useMemo(() => new Set(people.map((person) => person.id)), [people]);
+  const checks = useMemo(() => buildChecks(data, model, HUB_CONFIG, viewer, team), [data, model, viewer, team]);
   const range = useMemo(() => rangeFor(period, data.loadedAt), [period, data.loadedAt]);
 
   const company = access.level === "company";
+  // The company view covers the sales team's tasks. Anyone else sees the tasks
+  // they own, whether or not they are listed as part of the team.
+  const tasks = company ? team.tasks : allTasks;
   // The company view can pick one person; everyone else is fixed to themselves.
   const picked = company ? (people.find((person) => person.id === personId) ?? null) : null;
   const scopeId = company ? (picked?.id ?? null) : (viewer?.id ?? "");
@@ -168,6 +170,7 @@ function Ready({
           tasksUnavailable={tasksUnavailable != null}
           courseFieldFound={model.diagnostics.courseField != null}
           smallSampleBelow={HUB_CONFIG.smallSampleBelow}
+          teamIds={teamIds}
           onPickPerson={company ? setPersonId : undefined}
           onShowTasks={() => setTab("tasks")}
         />
@@ -188,7 +191,7 @@ function Ready({
         {data.preview ? "Previewing as" : "Signed in as"} {viewer.name || viewer.email}
         {viewer.roleName ? ` (Zoho role: ${viewer.roleName})` : ""}.{" "}
         {company
-          ? "You can see the whole company and each team member."
+          ? "You can see the whole company and each member of the sales team."
           : "You see the leads you own or were selected to take the call for, and the tasks you own."}
       </p>
     </div>

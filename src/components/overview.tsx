@@ -11,13 +11,15 @@ function RankTable({
   rows,
   smallSampleBelow,
   onPick,
+  empty = "No leads were received in this period.",
 }: {
   nameHeader: string;
   rows: (GroupStat & { id?: string })[];
   smallSampleBelow: number;
   onPick?: (id: string) => void;
+  empty?: string;
 }) {
-  if (rows.length === 0) return <EmptyNote>No leads were received in this period.</EmptyNote>;
+  if (rows.length === 0) return <EmptyNote>{empty}</EmptyNote>;
   const topRate = Math.max(...rows.map((row) => row.rate));
   return (
     <table className="w-full text-sm">
@@ -67,9 +69,12 @@ export function Overview({
   tasksUnavailable,
   courseFieldFound,
   smallSampleBelow,
+  teamIds,
   onPickPerson,
   onShowTasks,
 }: {
+  /** Zoho user ids of the sales team. Other lead owners are listed under the ranking, not in it. */
+  teamIds: ReadonlySet<string>;
   summary: Summary;
   tasks: TaskSummary;
   /** True when showing the whole company rather than one person. */
@@ -82,6 +87,10 @@ export function Overview({
   onShowTasks: () => void;
 }) {
   const topCourse = Math.max(1, ...summary.byCourse.map((course) => course.conversions));
+  const teamRows = summary.byOwner.filter((row) => teamIds.has(row.id));
+  const otherRows = summary.byOwner
+    .filter((row) => !teamIds.has(row.id))
+    .sort((a, b) => b.leads - a.leads || a.key.localeCompare(b.key));
 
   const sources = (
     <Panel title="Lead sources" hint="Best to worst by conversion rate">
@@ -162,7 +171,29 @@ export function Overview({
           <div className="grid gap-5 xl:grid-cols-2">
             {sources}
             <Panel title="Team ranked" hint="By lead owner and call taker, best conversion rate first">
-              <RankTable nameHeader="Team member" rows={summary.byOwner} smallSampleBelow={smallSampleBelow} onPick={onPickPerson} />
+              <RankTable
+                nameHeader="Team member"
+                rows={teamRows}
+                smallSampleBelow={smallSampleBelow}
+                onPick={onPickPerson}
+                empty="The sales team has no leads in this period."
+              />
+              {otherRows.length > 0 ? (
+                <div className="border-t border-line px-5 py-3 text-xs text-mute">
+                  <p className="font-medium text-charcoal">Other lead owners, counted in the company totals</p>
+                  <ul className="mt-1.5 space-y-1">
+                    {otherRows.map((row) => (
+                      <li key={row.id || row.key} className="flex justify-between gap-4">
+                        <span className="truncate">{row.key}</span>
+                        <span className="shrink-0 tabular-nums">
+                          {num(row.leads)} {row.leads === 1 ? "lead" : "leads"} · {num(row.conversions)}{" "}
+                          {row.conversions === 1 ? "conversion" : "conversions"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </Panel>
           </div>
           <div className="grid gap-5 xl:grid-cols-2">

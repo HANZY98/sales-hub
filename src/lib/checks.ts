@@ -3,7 +3,7 @@
  * so a wrong layout name or field is visible instead of silently skewing figures.
  */
 import type { HubConfig } from "../config/hub";
-import { fieldLabel, resolveAccess, type HubModel } from "./logic";
+import { fieldLabel, resolveAccess, type HubModel, type SalesTeam } from "./logic";
 import type { HubData, Viewer } from "./types";
 
 export type CheckLevel = "ok" | "info" | "warn" | "problem";
@@ -20,16 +20,18 @@ function quoted(values: string[]): string {
 
 /**
  * viewer is the signed-in Zoho user, or the made-up user chosen in the preview.
- * tasksLeftOut lists task owners outside the sales team.
+ * team is the sales team as worked out from the settings, when known.
  */
 export function buildChecks(
   data: HubData,
   model: HubModel,
   config: HubConfig,
   viewer: Viewer | null,
-  tasksLeftOut: { name: string; tasks: number }[] = [],
+  team: Pick<SalesTeam, "people" | "leftOut" | "notFound"> | null = null,
 ): Check[] {
   const { diagnostics } = model;
+  const tasksLeftOut = team?.leftOut ?? [];
+  const teamListed = config.team.some((entry) => entry.trim() !== "");
   const { totals } = diagnostics;
   const checks: Check[] = [];
   const count = (value: number) => value.toLocaleString("en-GB");
@@ -86,7 +88,7 @@ export function buildChecks(
     checks.push({
       level: "info",
       title: `${count(tasksLeftOut.reduce((sum, owner) => sum + owner.tasks, 0))} tasks owned by other teams are left out`,
-      detail: `Only tasks owned by someone who owns a sales lead are shown. Left out: ${tasksLeftOut
+      detail: `Only tasks owned by ${teamListed ? "the sales team" : "someone who owns a sales lead"} are shown. Left out: ${tasksLeftOut
         .map((owner) => `${owner.name} (${count(owner.tasks)})`)
         .join(", ")}.`,
     });
@@ -196,7 +198,19 @@ export function buildChecks(
       title: `Sales leads are owned by ${count(list.length)} ${list.length === 1 ? "person" : "people"}`,
       detail: `${list
         .map((owner) => `${owner.name} (${count(owner.leads)})`)
-        .join(", ")}. A sales colleague's own view shows the leads they own or were selected to take the call for.`,
+        .join(", ")}. All of them count in the whole-company figures. A sales colleague's own view shows the leads they own or were selected to take the call for.`,
+    });
+  }
+
+  if (teamListed && team) {
+    const names = team.people.map((person) => person.name);
+    const missing = team.notFound.length > 0 ? ` Not found among the lead and task owners: ${quoted(team.notFound)}.` : "";
+    checks.push({
+      level: team.notFound.length > 0 || names.length === 0 ? "warn" : "ok",
+      title: names.length > 0 ? `Sales team: ${names.join(", ")}` : "Nobody in the sales team was found",
+      detail: `The hub settings list ${quoted(
+        config.team,
+      )}. Only these people can be picked, are ranked and have their tasks shown.${missing}`,
     });
   }
 

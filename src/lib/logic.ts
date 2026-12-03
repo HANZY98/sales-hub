@@ -774,17 +774,41 @@ export interface SalesTeam {
   tasks: Task[];
   /** Task owners outside the sales team, whose tasks are not shown. */
   leftOut: { name: string; tasks: number }[];
+  /** Names listed in the settings that match no lead owner, call taker, task owner or the signed-in person. */
+  notFound: string[];
+}
+
+/** True when a Zoho user's name is the listed name, or starts with it as a first name. */
+function matchesName(name: string, listed: string): boolean {
+  const wanted = norm(listed);
+  return wanted !== "" && (norm(name) === wanted || norm(name.trim().split(/\s+/)[0]) === wanted);
 }
 
 /**
- * The sales team is everyone who owns a sales lead or was selected to take a
- * call (the model's people), plus the signed-in person when they own tasks.
+ * The individuals the company view can look at, and their tasks.
+ *
+ * With names listed in the settings, the team is those people, found among
+ * the lead owners, call takers, task owners and the signed-in person. With
+ * none listed, it is everyone who owns a sales lead or was selected to take a
+ * call, plus the signed-in person when they own tasks.
+ *
  * The CRM's Tasks module is shared with other teams, so tasks owned by anyone
  * else are left out and reported.
  */
-export function salesTeam(people: Person[], tasks: Task[], viewer: Person | null): SalesTeam {
-  const members = new Map(people.map((person) => [person.id, person.name]));
-  if (viewer?.id && !members.has(viewer.id) && tasks.some((task) => task.ownerId === viewer.id)) {
+export function salesTeam(people: Person[], tasks: Task[], viewer: Person | null, listed: string[] = []): SalesTeam {
+  const names = listed.filter((entry) => norm(entry) !== "");
+  let members = new Map(people.map((person) => [person.id, person.name]));
+  let notFound: string[] = [];
+
+  if (names.length > 0) {
+    const known = new Map(members);
+    for (const task of tasks) {
+      if (task.ownerId && !known.has(task.ownerId)) known.set(task.ownerId, task.owner);
+    }
+    if (viewer?.id && !known.has(viewer.id)) known.set(viewer.id, viewer.name);
+    members = new Map([...known].filter(([, name]) => names.some((entry) => matchesName(name, entry))));
+    notFound = names.filter((entry) => ![...members.values()].some((name) => matchesName(name, entry)));
+  } else if (viewer?.id && !members.has(viewer.id) && tasks.some((task) => task.ownerId === viewer.id)) {
     members.set(viewer.id, viewer.name || "(no name)");
   }
 
@@ -805,5 +829,6 @@ export function salesTeam(people: Person[], tasks: Task[], viewer: Person | null
     people: [...members.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
     tasks: teamTasks,
     leftOut: [...leftOut.values()].sort((a, b) => b.tasks - a.tasks || a.name.localeCompare(b.name)),
+    notFound,
   };
 }

@@ -43,6 +43,13 @@ export interface HubConfig {
      */
     companyViewEmailHashes: string[];
   };
+  /**
+   * The sales team, by first name or full name (not case-sensitive). Only these
+   * people can be picked in the company view, are ranked, and have their tasks
+   * shown. Leads owned by anyone else still count in the whole-company figures.
+   * Leave empty to treat everyone who owns a sales lead as the team.
+   */
+  team: string[];
   tasks: {
     /** CRM module that holds tasks. */
     module: string;
@@ -95,6 +102,10 @@ export const HUB_CONFIG: HubConfig = {
     // The Sales Director's sign-in.
     companyViewEmailHashes: ["4afa0067022d165d38cfb3051c30c6aa115cee264d126361a8af43a22595d3a0"],
   },
+
+  // Sales leads are also owned by other users (Marketing Team, Admissions Team
+  // and others); those count for the company but are not listed as individuals.
+  team: ["Demi", "Jonah", "Sarah"],
 
   tasks: {
     module: "Tasks",
