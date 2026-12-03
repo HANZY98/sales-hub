@@ -18,6 +18,11 @@ export interface HistoricStudent {
   nameHash: string;
   /** Course taken from the student list. "N/A" is stored as "". */
   course: string;
+  /**
+   * Course start date from the spreadsheet (ISO date), used as the conversion
+   * date when there is no Blueprint timeline. Empty when unknown.
+   */
+  startDate?: string;
 }
 
 export interface HistoricData {

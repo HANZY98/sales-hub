@@ -3,6 +3,7 @@
  * so a wrong layout name or field is visible instead of silently skewing figures.
  */
 import type { HubConfig } from "../config/hub";
+import { preferredContactField } from "./calendar";
 import { fieldLabel, resolveAccess, type HubModel, type SalesTeam } from "./logic";
 import type { HubData, Viewer } from "./types";
 
@@ -310,6 +311,42 @@ export function buildChecks(
     });
   }
 
+  const preferred = preferredContactField(data.fields, config);
+  if (preferred) {
+    checks.push({
+      level: "ok",
+      title: `Preferred call time field: ${fieldLabel(preferred)}`,
+      detail: `API name ${preferred.api_name}. The Calendar tab shows each value as a ${config.calendar.slotMinutes}-minute call slot.`,
+    });
+  } else {
+    checks.push({
+      level: "warn",
+      title: "Preferred Contact Date & Time field not found",
+      detail:
+        'No datetime field labelled like "Preferred Contact Date & Time". The Calendar tab will have nothing to show until this field is found or its API name is set in the hub settings.',
+    });
+  }
+
+  if (data.availabilityError && data.availability.length === 0) {
+    checks.push({
+      level: "warn",
+      title: "Call availability could not be loaded",
+      detail: `Expected Zoho module "${config.availability.module}". Zoho returned: ${data.availabilityError}. Create that custom module (Owner, Weekday, Start_Time, End_Time) or the Calendar cannot enforce working hours.`,
+    });
+  } else if (data.availability.length === 0) {
+    checks.push({
+      level: "info",
+      title: "No call availability windows yet",
+      detail: `Module "${config.availability.module}" loaded with no rows. Each salesperson should set Mon–Fri windows on the Calendar tab (Sarah can edit everyone's).`,
+    });
+  } else {
+    checks.push({
+      level: "ok",
+      title: `Loaded ${count(data.availability.length)} call availability windows`,
+      detail: `From the ${config.availability.module} module. Used to block booking outside working hours.`,
+    });
+  }
+
   if (totals.historicStudents > 0) {
     checks.push({
       level: "ok",
@@ -324,6 +361,39 @@ export function buildChecks(
       title: "No historic student list loaded",
       detail:
         "Conversions come from the Admissions Blueprint only. To include the Students spreadsheet, run npm run prepare:historic on this computer before publishing.",
+    });
+  }
+
+  const dateMeta = data.conversionDateMeta;
+  if (data.preview) {
+    checks.push({
+      level: "info",
+      title: "Conversion dates use sample Modified Times",
+      detail:
+        "In Zoho the hub reads each converted applicant's timeline for the first move into Preparing Enrolment Contract.",
+    });
+  } else if (dateMeta.error && dateMeta.fromTimeline === 0) {
+    checks.push({
+      level: "warn",
+      title: "Conversion dates could not be read from the timeline",
+      detail: `Zoho returned: ${dateMeta.error}. Falling back to each applicant's last-modified time, which can be later than when they entered Preparing Enrolment Contract.`,
+    });
+  } else if (dateMeta.fromModified > 0 || dateMeta.missing > 0 || totals.conversionsWithoutDate > 0) {
+    checks.push({
+      level: "warn",
+      title: "Some conversion dates are approximate or missing",
+      detail: `Timeline dates for ${count(dateMeta.fromTimeline)} of ${count(dateMeta.requested)} converted applicants. ${count(
+        dateMeta.fromModified,
+      )} used last-modified instead, ${count(dateMeta.missing + totals.conversionsWithoutDate)} have no date.${
+        dateMeta.error ? ` (${dateMeta.error})` : ""
+      } Period conversion figures only count people with a date in range.`,
+    });
+  } else if (dateMeta.requested > 0) {
+    checks.push({
+      level: "ok",
+      title: `Conversion dates from the timeline (${count(dateMeta.fromTimeline)})`,
+      detail:
+        "Each conversion is dated when Application Status first moved to Preparing Enrolment Contract on that applicant's Zoho timeline.",
     });
   }
 

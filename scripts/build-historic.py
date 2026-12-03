@@ -2,8 +2,9 @@
 """
 Turn Students.xlsx into src/data/historic-students.json for the Sales Hub.
 
-Only fingerprints (SHA-256 of email, phone and full name) and the course are
-written. The spreadsheet itself is never copied into the public repo.
+Only fingerprints (SHA-256 of email, phone and full name), the course, and the
+start date are written. The spreadsheet itself is never copied into the public
+repo.
 
 Usage:
   npm run prepare:historic
@@ -50,6 +51,19 @@ def course_of(value) -> str:
     return "" if not text or text.upper() == "N/A" else text
 
 
+def start_date_of(value) -> str:
+    if value is None or value == "":
+        return ""
+    if hasattr(value, "strftime"):
+        return value.strftime("%Y-%m-%d")
+    text = str(value).strip()
+    if not text:
+        return ""
+    # openpyxl may already have given a date; otherwise keep a YYYY-MM-DD prefix.
+    match = re.match(r"^(\d{4}-\d{2}-\d{2})", text)
+    return match.group(1) if match else text
+
+
 def main() -> int:
     source = Path(os.environ.get("STUDENTS_XLSX", DEFAULT_XLSX))
     if not source.is_file():
@@ -91,7 +105,13 @@ def main() -> int:
         raise SystemExit(f'Missing the "Course" column. Found: {header}')
 
     i_name, i_email, i_phone, i_course = col("Full Name"), col("Email"), col("Phone"), course_col()
+    try:
+        i_start = col("Start Date", "Start date", "Course Start Date")
+    except SystemExit:
+        i_start = -1
     print(f'Using course column: {header[i_course]!r} (ignoring any original-course column)')
+    if i_start >= 0:
+        print(f"Using start date column: {header[i_start]!r}")
     students = []
     for row in rows[1:]:
         if not row or not any(cell not in (None, "") for cell in row):
@@ -101,14 +121,17 @@ def main() -> int:
         name = norm_name(row[i_name] if i_name < len(row) else "")
         if not (email or phone or name):
             continue
-        students.append(
-            {
-                "emailHash": sha256(email) if email else "",
-                "phoneHash": sha256(phone) if phone else "",
-                "nameHash": sha256(name) if name else "",
-                "course": course_of(row[i_course] if i_course < len(row) else ""),
-            }
-        )
+        entry = {
+            "emailHash": sha256(email) if email else "",
+            "phoneHash": sha256(phone) if phone else "",
+            "nameHash": sha256(name) if name else "",
+            "course": course_of(row[i_course] if i_course < len(row) else ""),
+        }
+        if i_start >= 0:
+            started = start_date_of(row[i_start] if i_start < len(row) else "")
+            if started:
+                entry["startDate"] = started
+        students.append(entry)
 
     payload = {
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -118,7 +141,7 @@ def main() -> int:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(payload, indent=2) + "\n")
     print(f"Wrote {len(students)} historic students to {OUT.relative_to(ROOT)}")
-    print("Personal details are not included; only fingerprints and courses.")
+    print("Personal details are not included; only fingerprints, courses and start dates.")
     return 0
 
 

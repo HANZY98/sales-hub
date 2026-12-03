@@ -45,6 +45,24 @@ export interface HubData {
   layouts: ZohoLayout[];
   records: ZohoRecord[];
   tasks: ZohoRecord[];
+  /**
+   * Applicant id → first date they entered Preparing Enrolment Contract,
+   * read from each applicant's Zoho timeline.
+   */
+  conversionDates: Record<string, string>;
+  /** How the conversion dates were obtained. */
+  conversionDateMeta: {
+    requested: number;
+    fromTimeline: number;
+    fromModified: number;
+    missing: number;
+    error: string | null;
+  };
+  /** Weekly call-availability rows from the Call Availability module. */
+  availability: ZohoRecord[];
+  /** True when not every availability row could be loaded. */
+  availabilityTruncated: boolean;
+  availabilityError: string | null;
   /** The signed-in Zoho user, or null if Zoho did not say who it is. */
   viewer: Viewer | null;
   /** Made-up users to try each view with. Empty inside Zoho. */

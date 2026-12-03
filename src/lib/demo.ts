@@ -102,6 +102,7 @@ export function buildSampleData(now: Date): {
   layouts: ZohoLayout[];
   records: ZohoRecord[];
   tasks: ZohoRecord[];
+  availability: ZohoRecord[];
   previewViewers: Viewer[];
 } {
   const random = seeded(20261202);
@@ -126,6 +127,7 @@ export function buildSampleData(now: Date): {
     field("Course", "Course", "picklist", COURSES),
     field("Call_Requested", "Would you like a call?", "boolean"),
     field("Call_Taken_By", "Call taken by", "userlookup"),
+    field("Preferred_Contact_Date_Time", "Preferred Contact Date & Time", "datetime"),
     field("Enquiry", "Your question", "textarea"),
     field("Lead_Status", "Lead Status", "picklist", STATES),
     field("Owner", "Lead Owner", "ownerlookup"),
@@ -141,7 +143,10 @@ export function buildSampleData(now: Date): {
     name: "Sales-Admissions",
     sections: [
       contact,
-      { display_label: "Enquiry", fields: layoutFields(["Course", "Call_Requested", "Call_Taken_By", "Enquiry"]) },
+      {
+        display_label: "Enquiry",
+        fields: layoutFields(["Course", "Call_Requested", "Call_Taken_By", "Preferred_Contact_Date_Time", "Enquiry"]),
+      },
       { display_label: "Lead information", fields: layoutFields(["Lead_Source", "Owner", "Created_Time"]) },
     ],
   };
@@ -201,6 +206,17 @@ export function buildSampleData(now: Date): {
     // Usually the lead's owner takes the call; one time in five a colleague does.
     const callTaker = i % 5 === 0 ? OWNERS[(OWNERS.indexOf(owner) + 1) % OWNERS.length] : owner;
     lead.Call_Taken_By = lead.Call_Requested ? user(callTaker) : null;
+    // Book some preferred call times into the current and next few weekdays (office hours).
+    if (lead.Call_Requested && random() < 0.35) {
+      const dayOffset = Math.floor(random() * 10) - 2;
+      const hour = 9 + Math.floor(random() * 8);
+      const minute = random() < 0.5 ? 0 : 30;
+      const when = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset, hour, minute, 0, 0);
+      // Skip weekends for sample bookings.
+      if (when.getDay() !== 0 && when.getDay() !== 6) {
+        lead.Preferred_Contact_Date_Time = when.toISOString();
+      }
+    }
     firstEnquiries.push(lead);
 
     // Older leads have had longer to convert.
@@ -301,7 +317,22 @@ export function buildSampleData(now: Date): {
     addTask({ Subject: "Check applicant documents", Owner: { name: "Admissions Team", id: "U9" } }, m - 2, m === 0);
   }
 
-  return { fields, layouts: [infoRequest, admissions], records, tasks, previewViewers: PREVIEW_VIEWERS };
+  // Mon–Fri 09:00–17:00 for each salesperson.
+  const availability: ZohoRecord[] = [];
+  let availId = 1;
+  for (const name of OWNERS) {
+    for (const weekday of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]) {
+      availability.push({
+        id: `avail-${availId++}`,
+        Owner: user(name),
+        Weekday: weekday,
+        Start_Time: "09:00",
+        End_Time: "17:00",
+      });
+    }
+  }
+
+  return { fields, layouts: [infoRequest, admissions], records, tasks, availability, previewViewers: PREVIEW_VIEWERS };
 }
 
 /**
@@ -320,5 +351,6 @@ export function sampleHistoricStudents(records: ZohoRecord[]): HistoricStudent[]
     phoneHash: index === 1 ? hashPhone(record.Phone) : "",
     nameHash: index === 2 ? hashName(record.Full_Name) : "",
     course: COURSES[index % COURSES.length],
+    startDate: String(record.Created_Time ?? "").slice(0, 10),
   }));
 }

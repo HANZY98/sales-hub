@@ -11,6 +11,7 @@ import { loadHistoricStudents } from "@/lib/historic";
 import { buildModel, buildTasks, resolveAccess, salesTeam, summarise, summariseTasks, type Access } from "@/lib/logic";
 import type { HubData, Viewer } from "@/lib/types";
 import { describeError, HubLoadError, loadHubData } from "@/lib/zoho";
+import { CalendarView } from "./calendar";
 import { LeadsView } from "./leads";
 import { Overview } from "./overview";
 import { PeriodPicker } from "./period-picker";
@@ -27,13 +28,14 @@ function failureFrom(error: unknown): Failure {
   }
   return { title: "The leads could not be loaded", message: describeError(error), steps: [], detail: "" };
 }
-type Tab = "overview" | "leads" | "tasks" | "setup";
+type Tab = "overview" | "leads" | "tasks" | "calendar" | "setup";
 
 /** The Setup check shows company-wide totals, so only the company view gets it. */
 const TABS: { key: Tab; label: string; companyOnly?: boolean }[] = [
   { key: "overview", label: "Overview" },
   { key: "leads", label: "Leads" },
   { key: "tasks", label: "Tasks" },
+  { key: "calendar", label: "Calendar" },
   { key: "setup", label: "Setup check", companyOnly: true },
 ];
 
@@ -52,6 +54,7 @@ function Ready({
   personId,
   setPersonId,
   setPreviewAs,
+  onDataChange,
 }: {
   data: HubData;
   viewer: Viewer | null;
@@ -65,13 +68,22 @@ function Ready({
   personId: string;
   setPersonId: (id: string) => void;
   setPreviewAs: (id: string) => void;
+  onDataChange: (next: Pick<HubData, "records" | "availability">) => void;
 }) {
   const historic = useMemo(
     () => (data.preview ? sampleHistoricStudents(data.records) : loadHistoricStudents().students),
     [data],
   );
   const model = useMemo(
-    () => buildModel({ config: HUB_CONFIG, fields: data.fields, records: data.records, viewer, historic }),
+    () =>
+      buildModel({
+        config: HUB_CONFIG,
+        fields: data.fields,
+        records: data.records,
+        viewer,
+        historic,
+        conversionDates: data.conversionDates,
+      }),
     [data, viewer, historic],
   );
   const allTasks = useMemo(() => buildTasks(data.tasks, HUB_CONFIG, data.loadedAt), [data]);
@@ -141,7 +153,7 @@ function Ready({
         </p>
       ) : null}
 
-      {tab !== "setup" ? (
+      {tab !== "setup" && tab !== "calendar" ? (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           {company ? (
             <label className="flex items-center gap-2 text-sm font-medium text-charcoal">
@@ -176,6 +188,26 @@ function Ready({
         </div>
       ) : null}
 
+      {tab === "calendar" ? (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          {company ? (
+            <label className="flex items-center gap-2 text-sm font-medium text-charcoal">
+              Showing
+              <select value={picked?.id ?? WHOLE_COMPANY} onChange={(event) => setPersonId(event.target.value)} className={inputClass}>
+                <option value={WHOLE_COMPANY}>Whole team</option>
+                {people.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="font-display text-base font-bold text-navy">Your call calendar</p>
+          )}
+        </div>
+      ) : null}
+
       {tab === "overview" ? (
         <Overview
           summary={summary}
@@ -198,6 +230,16 @@ function Ready({
           preview={data.preview}
           unavailable={tasksUnavailable}
           onPickPerson={company ? setPersonId : undefined}
+        />
+      ) : null}
+      {tab === "calendar" ? (
+        <CalendarView
+          data={data}
+          model={model}
+          people={people}
+          access={access}
+          scopeId={scopeId}
+          onDataChange={onDataChange}
         />
       ) : null}
       {tab === "setup" ? <SetupCheck checks={checks} diagnostics={model.diagnostics} /> : null}
@@ -330,6 +372,11 @@ export function SalesHub() {
             personId={personId}
             setPersonId={setPersonId}
             setPreviewAs={setPreviewAs}
+            onDataChange={(next) =>
+              setStatus((current) =>
+                current.kind === "ready" ? { kind: "ready", data: { ...current.data, ...next } } : current,
+              )
+            }
           />
         ) : null}
       </main>

@@ -1,13 +1,15 @@
 /**
- * Loads leads, tasks, fields and layouts, and who is signed in. Read-only: this
- * file only calls Zoho's "get" functions and never creates, edits or deletes
- * anything in the CRM.
+ * Loads leads, tasks, availability, fields and layouts, and who is signed in.
+ * Almost everything is read-only. The Calendar tab may update a lead's preferred
+ * contact time / call taker, and create, edit or delete Call Availability rows.
  *
  * Inside Zoho it uses the signed-in user's own session, so there is no separate
  * Sales Hub login and it can only load what that user is allowed to see.
  * Opened directly in a browser it shows clearly labelled sample data instead.
  */
 import type { HubConfig } from "../config/hub";
+import { WEEKDAYS } from "./calendar";
+import { loadConversionDates, sampleConversionDates, type ConversionDateMeta } from "./conversion-dates";
 import { buildSampleData } from "./demo";
 import type { HubData, Viewer, ZohoField, ZohoLayout, ZohoRecord } from "./types";
 
@@ -44,10 +46,26 @@ interface ZohoSdk {
       getLayouts(request: { Entity: string }): Promise<{ layouts?: ZohoLayout[] }>;
     };
     CONFIG: { getCurrentUser(): Promise<{ users?: ZohoUser[] }> };
-    API: { getAllRecords(request: Record<string, unknown>): Promise<PageResponse> };
+    API: {
+      getAllRecords(request: Record<string, unknown>): Promise<PageResponse>;
+      updateRecord(request: { Entity: string; RecordID: string; APIData: Record<string, unknown> }): Promise<unknown>;
+      insertRecord(request: { Entity: string; APIData: Record<string, unknown> | Record<string, unknown>[] }): Promise<unknown>;
+      deleteRecord(request: { Entity: string; RecordID: string }): Promise<unknown>;
+    };
+    HTTP: {
+      get(request: { url: string; params?: Record<string, string>; headers?: Record<string, string> }): Promise<unknown>;
+    };
     UI: { Record: { open(request: { Entity: string; RecordID: string }): Promise<unknown> } };
   };
 }
+
+const EMPTY_CONVERSION_META: ConversionDateMeta = {
+  requested: 0,
+  fromTimeline: 0,
+  fromModified: 0,
+  missing: 0,
+  error: null,
+};
 
 declare global {
   interface Window {
@@ -241,9 +259,21 @@ export function toViewer(user: ZohoUser | null | undefined): Viewer | null {
 
 export async function loadHubData(config: HubConfig): Promise<HubData> {
   if (isPreview()) {
+    const sample = buildSampleData(new Date());
+    const conversionDates = sampleConversionDates(sample.records, config, sample.fields);
     return {
       preview: true,
-      ...buildSampleData(new Date()),
+      ...sample,
+      conversionDates,
+      conversionDateMeta: {
+        requested: Object.keys(conversionDates).length,
+        fromTimeline: Object.keys(conversionDates).length,
+        fromModified: 0,
+        missing: 0,
+        error: null,
+      },
+      availabilityTruncated: false,
+      availabilityError: null,
       viewer: null,
       truncated: false,
       loadError: null,
@@ -260,7 +290,7 @@ export async function loadHubData(config: HubConfig): Promise<HubData> {
       config.maxPages,
     );
 
-  const [fields, layouts, user, loaded, tasks] = await Promise.all([
+  const [fields, layouts, user, loaded, tasks, availability] = await Promise.all([
     optional(sdk.CRM.META.getFields({ Entity: config.module })),
     optional(sdk.CRM.META.getLayouts({ Entity: config.module })),
     optional(sdk.CRM.CONFIG.getCurrentUser()),
@@ -271,7 +301,43 @@ export async function loadHubData(config: HubConfig): Promise<HubData> {
       truncated: false,
       error: describeError(error),
     })),
+    allRecords(config.availability.module).catch((error: unknown) => ({
+      records: [] as ZohoRecord[],
+      truncated: false,
+      error: describeError(error),
+    })),
   ]);
+
+  // Conversion date = first timeline move into Preparing Enrolment Contract.
+  let conversionDates: Record<string, string> = {};
+  let conversionDateMeta: ConversionDateMeta = EMPTY_CONVERSION_META;
+  try {
+    const fieldList = fields?.fields ?? [];
+    const loadedDates = await loadConversionDates(
+      (request) => sdk.CRM.HTTP.get(request),
+      config.module,
+      loaded.records,
+      config,
+      fieldList,
+    );
+    conversionDates = loadedDates.dates;
+    conversionDateMeta = {
+      requested: loadedDates.requested,
+      fromTimeline: loadedDates.fromTimeline,
+      fromModified: loadedDates.fromModified,
+      missing: loadedDates.missing,
+      error: loadedDates.error,
+    };
+  } catch (error) {
+    conversionDates = sampleConversionDates(loaded.records, config, fields?.fields ?? []);
+    conversionDateMeta = {
+      requested: Object.keys(conversionDates).length,
+      fromTimeline: 0,
+      fromModified: Object.keys(conversionDates).length,
+      missing: 0,
+      error: describeError(error),
+    };
+  }
 
   return {
     preview: false,
@@ -279,6 +345,11 @@ export async function loadHubData(config: HubConfig): Promise<HubData> {
     layouts: layouts?.layouts ?? [],
     records: loaded.records,
     tasks: tasks.records,
+    conversionDates,
+    conversionDateMeta,
+    availability: availability.records,
+    availabilityTruncated: availability.truncated,
+    availabilityError: availability.error,
     viewer: toViewer(user?.users?.[0]),
     previewViewers: [],
     truncated: loaded.truncated,
@@ -292,4 +363,98 @@ export async function loadHubData(config: HubConfig): Promise<HubData> {
 /** Opens a record's normal page in Zoho CRM. */
 export function openInZoho(entity: string, recordId: string): void {
   void window.ZOHO?.CRM.UI.Record.open({ Entity: entity, RecordID: recordId });
+}
+
+function requireSdk(): ZohoSdk {
+  const sdk = window.ZOHO;
+  if (!sdk?.CRM?.API) throw new Error("Zoho is not connected.");
+  return sdk;
+}
+
+/** Sets Preferred Contact Date & Time (and optionally the call taker) on a lead. */
+export async function updateLeadCallBooking(
+  config: HubConfig,
+  leadId: string,
+  preferredApi: string,
+  start: Date,
+  callTaker: { id: string; name: string } | null,
+  callTakerApi: string | null,
+): Promise<void> {
+  if (isPreview()) return;
+  const sdk = requireSdk();
+  const data: Record<string, unknown> = {
+    id: leadId,
+    [preferredApi]: start.toISOString(),
+  };
+  if (callTakerApi && callTaker) {
+    data[callTakerApi] = callTaker.id ? { id: callTaker.id } : callTaker.name;
+  }
+  await sdk.CRM.API.updateRecord({ Entity: config.module, RecordID: leadId, APIData: data });
+}
+
+/** Clears Preferred Contact Date & Time on a lead. */
+export async function clearLeadCallBooking(config: HubConfig, leadId: string, preferredApi: string): Promise<void> {
+  if (isPreview()) return;
+  const sdk = requireSdk();
+  await sdk.CRM.API.updateRecord({
+    Entity: config.module,
+    RecordID: leadId,
+    APIData: { id: leadId, [preferredApi]: null },
+  });
+}
+
+export interface AvailabilityWrite {
+  ownerId: string;
+  ownerName: string;
+  weekday: number;
+  startMinutes: number;
+  endMinutes: number;
+}
+
+function availabilityPayload(config: HubConfig, window: AvailabilityWrite): Record<string, unknown> {
+  const names = config.availability;
+  return {
+    [names.owner]: { id: window.ownerId, name: window.ownerName },
+    [names.weekday]: WEEKDAYS[window.weekday],
+    [names.startTime]: minutesPad(window.startMinutes),
+    [names.endTime]: minutesPad(window.endMinutes),
+  };
+}
+
+function minutesPad(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
+}
+
+export async function insertAvailabilityWindow(config: HubConfig, window: AvailabilityWrite): Promise<string> {
+  if (isPreview()) return `preview-${Date.now()}`;
+  const sdk = requireSdk();
+  const response = (await sdk.CRM.API.insertRecord({
+    Entity: config.availability.module,
+    APIData: availabilityPayload(config, window),
+  })) as { data?: { details?: { id?: string } }[] };
+  const id = response?.data?.[0]?.details?.id;
+  if (!id) throw new Error("Zoho did not return an id for the new availability window.");
+  return String(id);
+}
+
+export async function updateAvailabilityWindow(
+  config: HubConfig,
+  recordId: string,
+  window: AvailabilityWrite,
+): Promise<void> {
+  if (isPreview()) return;
+  const sdk = requireSdk();
+  await sdk.CRM.API.updateRecord({
+    Entity: config.availability.module,
+    RecordID: recordId,
+    APIData: { id: recordId, ...availabilityPayload(config, window) },
+  });
+}
+
+export async function deleteAvailabilityWindow(config: HubConfig, recordId: string): Promise<void> {
+  if (isPreview()) return;
+  const sdk = requireSdk();
+  await sdk.CRM.API.deleteRecord({ Entity: config.availability.module, RecordID: recordId });
 }

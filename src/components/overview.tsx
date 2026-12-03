@@ -159,13 +159,13 @@ export function Overview({
         <Kpi
           label="Conversions"
           value={num(summary.conversions)}
-          note="Reached Preparing Enrolment Contract or later"
+          note="First moved into Preparing Enrolment Contract in this period"
           tone="text-good"
         />
         <Kpi
           label="Conversion rate"
           value={pct(summary.rate, summary.total)}
-          note="Conversions out of leads received"
+          note="Period conversions ÷ leads received"
           tone="text-brand-strong"
         />
         <Kpi label="Still open" value={num(summary.open)} note="Not converted yet" tone="text-navy" />
@@ -217,12 +217,13 @@ export function Overview({
       )}
 
       <p className="text-xs text-mute">
-        Lead figures follow the leads received in the chosen period and show how many of them have converted so far. A
-        conversion is an Admissions Blueprint applicant at Preparing Enrolment Contract or later, or a match to the
-        historic student list; when both match, the Blueprint wins. A converted applicant with no matching sales enquiry
-        counts as one lead and one conversion. A lead counts for its owner and for the person selected to take the call
+        Leads received follow the enquiry Created Time in the chosen period. Conversions follow the date the person first
+        moved into Preparing Enrolment Contract on the Admissions Blueprint (from Zoho&apos;s timeline), which is when the
+        sale happened. Historic students use their course start date. When both Blueprint and historic match, the Blueprint
+        wins. A converted applicant with no matching sales enquiry counts as one lead and one conversion. A lead counts for
+        its owner and for the person selected to take the call
         {whole ? ", so one lead can count for two people in Team ranked; the overview totals count it once" : ""}. Task figures
-        are as things stand now. Reasons for lost leads are not part of this version.
+        are as things stand now.
       </p>
     </div>
   );

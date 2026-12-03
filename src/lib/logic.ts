@@ -28,6 +28,11 @@ export interface Lead {
   creditIds: string[];
   course: string;
   created: Date | null;
+  /**
+   * When they first moved into Preparing Enrolment Contract (the conversion
+   * date). Null when not converted, or when that date could not be read.
+   */
+  conversionDate: Date | null;
   layoutName: string;
   result: LeadResult;
   /**
@@ -75,6 +80,8 @@ export interface Diagnostics {
     historicConversions: number;
     /** Historic students that matched no open sales lead. */
     historicUnmatched: number;
+    /** Converted people whose Preparing Enrolment date could not be read. */
+    conversionsWithoutDate: number;
   };
 }
 
@@ -273,6 +280,31 @@ export function detectCallTakerField(fields: ZohoField[]): ZohoField | null {
   return best;
 }
 
+/**
+ * The Information Request preferred call datetime. Matches the CRM label
+ * "Preferred Contact Date & Time" (spacing/punctuation ignored).
+ */
+export function detectPreferredContactField(fields: ZohoField[]): ZohoField | null {
+  let best: ZohoField | null = null;
+  let bestScore = 0;
+  for (const field of fields) {
+    const label = fieldLabel(field).toLowerCase();
+    const api = field.api_name.toLowerCase();
+    let score = 0;
+    if (norm(label).includes("preferredcontactdate")) score += 100;
+    else if (label.includes("preferred contact") && (label.includes("date") || label.includes("time"))) score += 80;
+    else if (label.includes("preferred") && (label.includes("date") || label.includes("time"))) score += 40;
+    else if (api.includes("preferred_contact")) score += 60;
+    if (field.data_type === "datetime") score += 20;
+    else if (field.data_type === "date") score += 5;
+    if (score > bestScore) {
+      best = field;
+      bestScore = score;
+    }
+  }
+  return bestScore > 0 ? best : null;
+}
+
 export function layoutOf(record: ZohoRecord): { id?: string; name?: string } | null {
   const layout = record.Layout ?? record.$layout_id;
   return layout && typeof layout === "object" ? (layout as { id?: string; name?: string }) : null;
@@ -419,10 +451,17 @@ export function buildModel(input: {
   viewer?: Person | null;
   /** Historic students used as a second conversion source. Empty means Blueprint only. */
   historic?: HistoricStudent[];
+  /**
+   * Applicant record id → first date they entered Preparing Enrolment Contract.
+   * Built from Zoho's timeline (or sample data in the preview).
+   */
+  conversionDates?: Record<string, string | Date | null | undefined>;
 }): HubModel {
   const { config, fields, records } = input;
   const historic = input.historic ?? [];
+  const conversionDates = input.conversionDates ?? {};
   const names = config.fields;
+  const dateOf = (applicantId: string): Date | null => toDate(conversionDates[applicantId] ?? null);
 
   const callTakerField = names.callTaker
     ? (findField(fields, names.callTaker) ?? { api_name: names.callTaker })
@@ -505,6 +544,7 @@ export function buildModel(input: {
         creditIds: [],
         course,
         created: toDate(record.Created_Time),
+        conversionDate: null,
         layoutName,
         result: "open",
         applicant: null,
@@ -553,10 +593,12 @@ export function buildModel(input: {
     const applicant = convertedByEmail.get(email);
     if (!applicant) continue;
     group.sort(byCreated);
+    const convertedOn = dateOf(applicant.id) ?? applicant.modified ?? applicant.created;
     group.forEach((lead, index) => {
       lead.result = index === 0 ? "converted" : "duplicate";
       lead.applicant = { id: applicant.id, state: applicant.state, via: "blueprint" };
       if (index === 0 && applicant.course) lead.course = applicant.course;
+      if (index === 0) lead.conversionDate = convertedOn;
     });
     conversions++;
   }
@@ -580,6 +622,7 @@ export function buildModel(input: {
       creditIds: [],
       course: applicant.course,
       created: applicant.created,
+      conversionDate: dateOf(applicant.id) ?? applicant.modified ?? applicant.created,
       layoutName: applicant.layoutName,
       result: "converted",
       applicant: { id: applicant.id, state: applicant.state, via: "blueprint" },
@@ -650,13 +693,22 @@ export function buildModel(input: {
     group.sort(byCreated);
     group.forEach((lead, index) => {
       lead.result = index === 0 ? "converted" : "duplicate";
-      lead.applicant = { id: `historic:${student.emailHash || student.phoneHash || student.nameHash}`, state: "Historic student", via: "historic" };
+      lead.applicant = {
+        id: `historic:${student.emailHash || student.phoneHash || student.nameHash}`,
+        state: "Historic student",
+        via: "historic",
+      };
       if (index === 0 && student.course) lead.course = student.course;
+      // Historic list has no Blueprint timeline; Start Date stands in as the conversion date.
+      if (index === 0) lead.conversionDate = toDate(student.startDate) ?? lead.conversionDate;
     });
     historicConversions++;
     conversions++;
   }
   const historicUnmatched = historic.length - historicGroups.size;
+  const conversionsWithoutDate = salesLeads.filter(
+    (lead) => lead.result === "converted" && !lead.conversionDate,
+  ).length;
 
   const picklistStates = pickValues(stateField);
   const picklistNorm = picklistStates.map(norm);
@@ -742,6 +794,7 @@ export function buildModel(input: {
         historicStudents: historic.length,
         historicConversions,
         historicUnmatched,
+        conversionsWithoutDate,
       },
     },
   };
@@ -804,18 +857,19 @@ function teamStats(leads: Lead[], people: Person[]): OwnerStat[] {
 }
 
 /**
- * Report figures for the sales leads received in the date range. With a
- * personId, only the leads that person owns or was selected to take the call
- * for are counted. Without one, every lead is counted once.
+ * Report figures for the chosen period. Leads received follow Created_Time.
+ * Conversions follow the date the person first entered Preparing Enrolment
+ * Contract. With a personId, only that person's leads are included.
  */
 export function summarise(model: HubModel, range: DateRange, personId: string | null = null): Summary {
-  const leads = model.leads.filter(
-    (lead) => (personId == null || lead.creditIds.includes(personId)) && inRange(lead.created, range),
+  const scoped = model.leads.filter((lead) => personId == null || lead.creditIds.includes(personId));
+  const leads = scoped.filter((lead) => inRange(lead.created, range));
+  const convertedInPeriod = scoped.filter(
+    (lead) => lead.result === "converted" && inRange(lead.conversionDate, range),
   );
-  const converted = leads.filter((lead) => lead.result === "converted");
 
   const courses = new Map<string, number>();
-  for (const lead of converted) {
+  for (const lead of convertedInPeriod) {
     const key = courseLabel(lead.course);
     if (!key) continue;
     courses.set(key, (courses.get(key) ?? 0) + 1);
@@ -824,10 +878,10 @@ export function summarise(model: HubModel, range: DateRange, personId: string | 
   return {
     leads,
     total: leads.length,
-    conversions: converted.length,
+    conversions: convertedInPeriod.length,
     duplicates: leads.filter((lead) => lead.result === "duplicate").length,
     open: leads.filter((lead) => lead.result === "open").length,
-    rate: leads.length ? converted.length / leads.length : 0,
+    rate: leads.length ? convertedInPeriod.length / leads.length : 0,
     bySource: groupStats(leads, (lead) => lead.source),
     byOwner: teamStats(leads, model.people),
     byCourse: [...courses.entries()]

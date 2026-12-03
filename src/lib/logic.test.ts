@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { HUB_CONFIG, type HubConfig } from "../config/hub";
 import { buildChecks } from "./checks";
+import { prepareEnrolmentTime, sampleConversionDates } from "./conversion-dates";
 import { buildSampleData } from "./demo";
 import { rangeFor } from "./format";
 import { hashEmail, hashName, hashPhone } from "./historic";
@@ -50,7 +51,12 @@ const infoRequest = (values: Record<string, unknown>) => lead("Sales-Admissions"
 const applicant = (values: Record<string, unknown>) => lead("Admissions NEW", values);
 
 function model(records: ZohoRecord[], config: HubConfig = HUB_CONFIG) {
-  return buildModel({ config, fields: FIELDS, records });
+  return buildModel({
+    config,
+    fields: FIELDS,
+    records,
+    conversionDates: sampleConversionDates(records, config),
+  });
 }
 
 describe("conversion rule", () => {
@@ -284,6 +290,63 @@ describe("report figures", () => {
     ]);
   });
 
+  it("dates a conversion on first Preparing Enrolment Contract, not the enquiry Created Time", () => {
+    const enquiry = infoRequest({ Email: "jo@example.com", Created_Time: "2026-09-01T09:00:00Z" });
+    const app = applicant({
+      id: "app-1",
+      Email: "jo@example.com",
+      Lead_Status: "Totara Setting Up",
+      Created_Time: "2026-10-01T09:00:00Z",
+      Modified_Time: "2026-12-01T12:00:00Z",
+    });
+    const built = buildModel({
+      config: HUB_CONFIG,
+      fields: FIELDS,
+      records: [enquiry, app],
+      conversionDates: { "app-1": "2026-12-01T12:51:00Z" },
+    });
+    expect(built.leads[0].conversionDate?.toISOString()).toBe("2026-12-01T12:51:00.000Z");
+    const november = summarise(built, {
+      from: new Date("2026-11-01T00:00:00Z"),
+      to: new Date("2026-12-01T00:00:00Z"),
+    });
+    const december = summarise(built, {
+      from: new Date("2026-12-01T00:00:00Z"),
+      to: new Date("2027-01-01T00:00:00Z"),
+    });
+    expect(november).toMatchObject({ total: 0, conversions: 0 });
+    expect(december).toMatchObject({ total: 0, conversions: 1 });
+  });
+
+  it("reads the Preparing Enrolment Contract time from a Zoho timeline entry", () => {
+    const when = prepareEnrolmentTime(
+      {
+        __timeline: [
+          {
+            audited_time: "2026-12-01T12:51:00+00:00",
+            field_history: [
+              {
+                api_name: "Application_Status",
+                _value: { old: "Waiting On Applicant To Pay", new: "Preparing Enrolment Contract" },
+              },
+            ],
+          },
+          {
+            audited_time: "2026-12-02T10:00:00+00:00",
+            field_history: [
+              {
+                api_name: "Application_Status",
+                _value: { old: "Preparing Enrolment Contract", new: "Pending Applicant To Sign" },
+              },
+            ],
+          },
+        ],
+      },
+      HUB_CONFIG,
+    );
+    expect(when).toBe("2026-12-01T12:51:00+00:00");
+  });
+
   it("counts a historic student as a conversion by email, phone or name, and uses their course", () => {
     const byEmail = infoRequest({
       id: "1",
@@ -311,9 +374,15 @@ describe("report figures", () => {
       Last_Name: "Specimen",
     });
     const historic = [
-      { emailHash: hashEmail("hist.email@example.com"), phoneHash: "", nameHash: "", course: "RQF 24 HNC EEE" },
-      { emailHash: "", phoneHash: hashPhone("+44 7123 456789"), nameHash: "", course: "L3 FDE" },
-      { emailHash: "", phoneHash: "", nameHash: hashName("Alex Specimen"), course: "HTQ HNC ACE" },
+      {
+        emailHash: hashEmail("hist.email@example.com"),
+        phoneHash: "",
+        nameHash: "",
+        course: "RQF 24 HNC EEE",
+        startDate: "2025-01-15",
+      },
+      { emailHash: "", phoneHash: hashPhone("+44 7123 456789"), nameHash: "", course: "L3 FDE", startDate: "2025-02-01" },
+      { emailHash: "", phoneHash: "", nameHash: hashName("Alex Specimen"), course: "HTQ HNC ACE", startDate: "2025-03-01" },
     ];
     const built = buildModel({ config: HUB_CONFIG, fields: FIELDS, records: [byEmail, byPhone, byName], historic });
     expect(built.leads.map((lead) => `${lead.email}:${lead.result}:${lead.course}:${lead.applicant?.via}`).sort()).toEqual([
@@ -321,6 +390,9 @@ describe("report figures", () => {
       "hist.name@example.com:converted:HTQ HNC ACE:historic",
       "hist.phone@example.com:converted:L3 FDE:historic",
     ]);
+    expect(built.leads.find((lead) => lead.email.startsWith("hist.email"))?.conversionDate?.toISOString().startsWith("2025-01-15")).toBe(
+      true,
+    );
     expect(built.diagnostics.totals).toMatchObject({ historicStudents: 3, historicConversions: 3, historicUnmatched: 0, conversions: 3 });
   });
 
@@ -379,9 +451,33 @@ describe("report figures", () => {
     expect(built.diagnostics.groups.map((group) => group.source).sort()).toContain("Info Request");
   });
 
-  it("only counts leads received inside the date range", () => {
+  it("counts leads by Created Time and conversions by Preparing Enrolment date", () => {
     const november = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
-    const summary = summarise(model(records), november);
+    const built = buildModel({
+      config: HUB_CONFIG,
+      fields: FIELDS,
+      records: [
+        ...records.filter((record) => (record.Layout as { name?: string }).name === "Sales-Admissions"),
+        applicant({
+          id: "conv-a",
+          Email: "a@example.com",
+          Course: "HNC",
+          Lead_Status: "Totara Setting Up",
+        }),
+        applicant({
+          id: "conv-d",
+          Email: "d@example.com",
+          Course: "HND",
+          Lead_Status: "Pending Applicant To Sign",
+        }),
+      ],
+      // a converted in November; d converted in September (same month as their enquiry).
+      conversionDates: {
+        "conv-a": "2026-11-15T12:00:00Z",
+        "conv-d": "2026-09-15T12:00:00Z",
+      },
+    });
+    const summary = summarise(built, november);
     expect(summary.total).toBe(3);
     expect(summary.conversions).toBe(1);
     expect(summary.open).toBe(2);
@@ -686,9 +782,20 @@ describe("tasks", () => {
 describe("sample data and setup check", () => {
   const now = new Date("2026-12-02T12:00:00Z");
   const sample = buildSampleData(now);
+  const conversionDates = sampleConversionDates(sample.records, HUB_CONFIG);
   const data: HubData = {
     preview: true,
     ...sample,
+    conversionDates,
+    conversionDateMeta: {
+      requested: Object.keys(conversionDates).length,
+      fromTimeline: Object.keys(conversionDates).length,
+      fromModified: 0,
+      missing: 0,
+      error: null,
+    },
+    availabilityTruncated: false,
+    availabilityError: null,
     viewer: null,
     truncated: false,
     loadError: null,
@@ -696,7 +803,12 @@ describe("sample data and setup check", () => {
     tasksError: null,
     loadedAt: now,
   };
-  const built = buildModel({ config: HUB_CONFIG, fields: sample.fields, records: sample.records });
+  const built = buildModel({
+    config: HUB_CONFIG,
+    fields: sample.fields,
+    records: sample.records,
+    conversionDates,
+  });
   const [director, adviser] = sample.previewViewers;
 
   it("runs the sample data through the same rules without problems beyond the preview warning", () => {

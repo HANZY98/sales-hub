@@ -30,6 +30,28 @@ export interface HubConfig {
     state: string | null;
     course: string | null;
     callTaker: string | null;
+    /**
+     * Preferred call date/time on the Information Request (label
+     * "Preferred Contact Date & Time"). null = find by that label.
+     */
+    preferredContact: string | null;
+  };
+  /**
+   * Weekly call availability, stored in a Zoho custom module so Sarah can
+   * edit everyone's windows and (later) form reallocation can read them.
+   * Create the module in Zoho once; the Setup check confirms it loads.
+   */
+  availability: {
+    module: string;
+    owner: string;
+    weekday: string;
+    startTime: string;
+    endTime: string;
+  };
+  /** Call slots on the Calendar tab. */
+  calendar: {
+    /** Length of each booked call, in minutes. */
+    slotMinutes: number;
   };
   /**
    * Who sees the whole company. Everyone else who signs in sees only the leads
@@ -105,6 +127,22 @@ export const HUB_CONFIG: HubConfig = {
     // Who was selected to take the call: a user field with "call" in its label.
     // A lead counts for its owner and for this person.
     callTaker: null,
+    // Form field "Preferred Contact Date & Time" — used as the calendar slot start.
+    preferredContact: null,
+  },
+
+  // Custom module in Zoho. Create it with: Owner (user), Weekday (Mon–Sun picklist),
+  // Start_Time and End_Time (time). Change the API names here if Zoho used different ones.
+  availability: {
+    module: "Call_Availability",
+    owner: "Owner",
+    weekday: "Weekday",
+    startTime: "Start_Time",
+    endTime: "End_Time",
+  },
+
+  calendar: {
+    slotMinutes: 30,
   },
 
   access: {
