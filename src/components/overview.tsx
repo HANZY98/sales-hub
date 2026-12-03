@@ -180,7 +180,7 @@ export function Overview({
               />
               {otherRows.length > 0 ? (
                 <div className="border-t border-line px-5 py-3 text-xs text-mute">
-                  <p className="font-medium text-charcoal">Other lead owners, counted in the company totals</p>
+                  <p className="font-medium text-charcoal">Other lead owners, counted in the overview totals</p>
                   <ul className="mt-1.5 space-y-1">
                     {otherRows.map((row) => (
                       <li key={row.id || row.key} className="flex justify-between gap-4">
@@ -214,7 +214,7 @@ export function Overview({
       <p className="text-xs text-mute">
         Lead figures follow the leads received in the chosen period and show how many of them have converted so far. A lead
         counts for its owner and for the person selected to take the call
-        {whole ? ", so one lead can count for two people in Team ranked; the company totals count it once" : ""}. Task figures
+        {whole ? ", so one lead can count for two people in Team ranked; the overview totals count it once" : ""}. Task figures
         are as things stand now. Reasons for lost leads are not part of this version.
       </p>
     </div>

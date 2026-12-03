@@ -134,7 +134,7 @@ function Ready({
             <label className="flex items-center gap-2 text-sm font-medium text-charcoal">
               Showing
               <select value={picked?.id ?? WHOLE_COMPANY} onChange={(event) => setPersonId(event.target.value)} className={inputClass}>
-                <option value={WHOLE_COMPANY}>Whole company</option>
+                <option value={WHOLE_COMPANY}>Sales team overview</option>
                 {people.map((person) => (
                   <option key={person.id} value={person.id}>
                     {person.name}
@@ -191,7 +191,7 @@ function Ready({
         {data.preview ? "Previewing as" : "Signed in as"} {viewer.name || viewer.email}
         {viewer.roleName ? ` (Zoho role: ${viewer.roleName})` : ""}.{" "}
         {company
-          ? "You can see the whole company and each member of the sales team."
+          ? "You can see the sales team overview and each member of the sales team."
           : "You see the leads you own or were selected to take the call for, and the tasks you own."}
       </p>
     </div>

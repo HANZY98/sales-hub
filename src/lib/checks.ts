@@ -198,7 +198,7 @@ export function buildChecks(
       title: `Sales leads are owned by ${count(list.length)} ${list.length === 1 ? "person" : "people"}`,
       detail: `${list
         .map((owner) => `${owner.name} (${count(owner.leads)})`)
-        .join(", ")}. All of them count in the whole-company figures. A sales colleague's own view shows the leads they own or were selected to take the call for.`,
+        .join(", ")}. All of them count in the sales team overview. A sales colleague's own view shows the leads they own or were selected to take the call for.`,
     });
   }
 
