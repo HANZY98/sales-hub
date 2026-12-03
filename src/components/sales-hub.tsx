@@ -1,6 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import logo from "@/assets/unicourse-logo.png";
 import { HUB_CONFIG } from "@/config/hub";
 import { buildChecks } from "@/lib/checks";
 import { describeRange, fmtTime, RANGE_OPTIONS, rangeFor, type RangeKey } from "@/lib/format";
@@ -233,10 +235,10 @@ export function SalesHub() {
     <div className="min-h-dvh">
       <header className="bg-navy text-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-6 pt-4 pb-3">
-          <div className="flex items-baseline gap-3">
-            {/* The UniCourse logo goes here once supplied. */}
-            <span className="font-display text-lg font-extrabold tracking-tight">UniCourse</span>
-            <span className="font-display text-lg font-semibold text-brand">Sales Hub</span>
+          <div className="flex items-center gap-3">
+            <Image src={logo} alt="UniCourse" priority className="h-8 w-auto" />
+            <span className="h-5 w-px bg-white/25" aria-hidden="true" />
+            <span className="font-display text-lg font-semibold">Sales Hub</span>
           </div>
           <div className="flex items-center gap-4 text-sm text-white/70">
             {data ? (
