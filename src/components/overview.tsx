@@ -72,6 +72,7 @@ export function Overview({
   smallSampleBelow,
   teamIds,
   sourceRows,
+  otherSource,
   source,
   onPickSource,
   onShowAllTime,
@@ -90,6 +91,8 @@ export function Overview({
   smallSampleBelow: number;
   /** Every lead source, whether or not it sent leads in this period. Not limited to the picked source. */
   sourceRows: SourceRow[];
+  /** Name of the row that gathers every source not listed on its own, or "" when every source is listed. */
+  otherSource: string;
   /** Name of the lead source the figures are limited to, or null for every source. */
   source: string | null;
   onPickSource: (source: string | null) => void;
@@ -111,6 +114,7 @@ export function Overview({
       onPick={onPickSource}
       onShowAllTime={onShowAllTime}
       smallSampleBelow={smallSampleBelow}
+      unranked={otherSource}
     />
   );
 

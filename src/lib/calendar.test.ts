@@ -28,6 +28,7 @@ function lead(values: Partial<Lead> & { raw: ZohoRecord }): Lead {
     name: values.name ?? "Jo Example",
     email: values.email ?? "jo@example.com",
     source: values.source ?? "Website",
+    sourceGroup: values.sourceGroup ?? values.source ?? "Website",
     owner: values.owner ?? "Demi",
     ownerId: values.ownerId ?? "U0",
     callTaker: values.callTaker ?? "",

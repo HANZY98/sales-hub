@@ -268,6 +268,20 @@ export function buildChecks(
     });
   }
 
+  if (config.shownSources.length > 0) {
+    const others = diagnostics.otherSources;
+    checks.push({
+      level: "info",
+      title: `Lead sources listed: ${config.shownSources.join(", ")}; the rest are counted as "${config.otherSourcesName}"`,
+      detail:
+        others.length > 0
+          ? `"${config.otherSourcesName}" is made up of ${others
+              .map((source) => `${source.name} (${count(source.leads)})`)
+              .join(", ")}. Each lead still shows its own source on the Leads tab.`
+          : `No sales lead has any other source, so "${config.otherSourcesName}" is empty.`,
+    });
+  }
+
   // Saved Zoho filters that pick a lead source out of the enquiries.
   const visibleFilters =
     data.viewNames.length > 0

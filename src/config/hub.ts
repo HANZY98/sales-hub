@@ -30,6 +30,14 @@ export interface HubConfig {
    * everyone who uses the hub.
    */
   sourceViews: string[];
+  /**
+   * The lead sources listed by name in the Lead sources table. Every other
+   * source, and leads with no source set, are counted together under
+   * `otherSourcesName`. Leave empty to list every source separately. Each
+   * lead keeps its own source on the Leads tab.
+   */
+  shownSources: string[];
+  otherSourcesName: string;
   /** Admissions New Blueprint states that count as a sale. */
   convertedStates: string[];
   /** Field API names. null means the hub finds the field itself. */
@@ -120,6 +128,10 @@ export const HUB_CONFIG: HubConfig = {
   // "ELCAS" filter saved on Leads in Zoho picks the ELCAS ones out by the
   // answers in the supporting statement. Add other filters here by name.
   sourceViews: ["ELCAS"],
+
+  // The Lead sources table lists these three; everything else is one "Other" row.
+  shownSources: ["Information Requests", "Level 3", "ELCAS"],
+  otherSourcesName: "Other",
 
   // An applicant at any of these states is a conversion. Spacing and
   // punctuation are ignored when matching, but spelling is not: the CRM's

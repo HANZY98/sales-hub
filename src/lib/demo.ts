@@ -55,13 +55,14 @@ const STATES = [
 const CONVERTED = STATES.slice(18, 21);
 const EARLIER = STATES.slice(0, 18);
 
+// Named as the CRM's own lead sources are.
 const SOURCES = [
-  { name: "Google Level 3", weight: 34, convert: 0.16 },
-  { name: "Website", weight: 22, convert: 0.12 },
+  { name: "Information Requests", weight: 34, convert: 0.16 },
+  { name: "Level 3", weight: 22, convert: 0.12 },
   { name: "ELCAS", weight: 18, convert: 0.27 },
-  { name: "Facebook", weight: 14, convert: 0.05 },
-  { name: "Referral", weight: 8, convert: 0.33 },
-  { name: "Open Day", weight: 4, convert: 0.25 },
+  { name: "FB Lead", weight: 14, convert: 0.05 },
+  { name: "Reed", weight: 8, convert: 0.33 },
+  { name: "Call-in", weight: 4, convert: 0.25 },
 ];
 const COURSES = [
   "HNC Electrical & Electronic Engineering",
@@ -303,7 +304,7 @@ export function buildSampleData(now: Date): {
       Last_Name: pick(LAST),
       Email: `direct.applicant${j + 1}@example.com`,
       Phone: "01632 960000",
-      Lead_Source: "Website",
+      Lead_Source: "Application Form",
       Course: pick(COURSES),
       Lead_Status: pick(CONVERTED),
       Owner: { name: "Admissions Team", id: "U9" },

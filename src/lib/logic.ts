@@ -17,6 +17,12 @@ export interface Lead {
   name: string;
   email: string;
   source: string;
+  /**
+   * The row of the Lead sources table this lead counts in: one of the sources
+   * listed in the settings, or the "Other" row for every other source and for
+   * no source. With none listed it is the lead's own source, or "" for none.
+   */
+  sourceGroup: string;
   owner: string;
   /** Zoho user id of the lead owner, or "" when Zoho did not give one. */
   ownerId: string;
@@ -67,6 +73,8 @@ export interface Diagnostics {
    * each was found and applied, and how many sales leads it picked out.
    */
   sourceViews: (SourceViewStatus & { leads: number })[];
+  /** The sources counted together in the "Other" row of the Lead sources table, biggest first. */
+  otherSources: { name: string; leads: number }[];
   totals: {
     records: number;
     salesLeads: number;
@@ -347,6 +355,20 @@ export function sourceName(source: string, config: HubConfig): string {
   return group ? group.name : source;
 }
 
+/**
+ * The row of the Lead sources table a source counts in. With sources listed
+ * in the settings, that is the listed source or the "Other" row, which also
+ * takes leads with no source set. With none listed it is the source itself,
+ * or "" when none is set.
+ */
+export function sourceRow(source: string, config: HubConfig): string {
+  const plain = norm(source);
+  if (config.shownSources.length > 0) {
+    return config.shownSources.find((name) => norm(name) === plain) ?? config.otherSourcesName;
+  }
+  return plain === "" || plain === "notset" || plain === "none" ? "" : source.trim();
+}
+
 /** Sorts a lead by its lead source, for leads whose layout name is not recognised. */
 export function classifySource(source: string, config: HubConfig): LayoutKind {
   if (!source) return "other";
@@ -557,6 +579,7 @@ export function buildModel(input: {
         name: recordName(record),
         email,
         source: view ?? sourceName(source, config),
+        sourceGroup: sourceRow(view ?? sourceName(source, config), config),
         owner: owner.name,
         ownerId: owner.id,
         callTaker: taker.name,
@@ -635,6 +658,7 @@ export function buildModel(input: {
       name: applicant.name,
       email: applicant.email,
       source: applicant.source,
+      sourceGroup: sourceRow(applicant.source, config),
       owner: applicant.owner,
       ownerId: applicant.ownerId,
       callTaker: "",
@@ -738,6 +762,19 @@ export function buildModel(input: {
 
   salesLeads.sort((a, b) => byCreated(b, a));
 
+  // What the "Other" row of the Lead sources table is made of.
+  const otherCounts = new Map<string, number>();
+  if (config.shownSources.length > 0) {
+    for (const lead of salesLeads) {
+      if (lead.sourceGroup !== config.otherSourcesName) continue;
+      const name = sourceRow(lead.source, { ...config, shownSources: [] }) || "No source set";
+      otherCounts.set(name, (otherCounts.get(name) ?? 0) + 1);
+    }
+  }
+  const otherSources = [...otherCounts.entries()]
+    .map(([name, leads]) => ({ name, leads }))
+    .sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name));
+
   // Who each lead counts for. Known Zoho users first, so a call taker recorded
   // only by name ("Jo" or "Jo Example") can be tied to the right user.
   const users = new Map<string, string>();
@@ -800,6 +837,7 @@ export function buildModel(input: {
       statesNotInPicklist:
         picklistStates.length > 0 ? config.convertedStates.filter((state) => !picklistNorm.includes(norm(state))) : [],
       sourceViews: sourceViews.statuses.map((status) => ({ ...status, leads: viewLeads.get(status.name) ?? 0 })),
+      otherSources,
       totals: {
         records: records.length,
         salesLeads: salesLeadCount,
@@ -889,11 +927,9 @@ export interface SourceOption {
   latest: Date | null;
 }
 
-/** The source a lead is filtered under: its reported source, or "" when none is set. */
+/** The source a lead is filtered under: its row of the Lead sources table. */
 function sourceKeyOf(lead: Lead): string {
-  const key = lead.source.trim();
-  const plain = norm(key);
-  return plain === "" || plain === "notset" || plain === "none" ? "" : key;
+  return lead.sourceGroup;
 }
 
 /**
@@ -928,15 +964,25 @@ export interface SourceRow extends GroupStat {
  * then every other named source the leads in view have ever come from, biggest
  * first, so a source that has gone quiet is still listed with no leads.
  */
-export function sourceTable(bySource: GroupStat[], options: SourceOption[]): SourceRow[] {
+export function sourceTable(
+  bySource: GroupStat[],
+  options: SourceOption[],
+  /** The sources listed in the settings, which always get a row, and the name of the "Other" row, which goes last. */
+  grouping: { shown: string[]; other: string } = { shown: [], other: "" },
+): SourceRow[] {
   const latest = new Map(options.map((option) => [option.key, option.latest]));
   const listed = new Set(bySource.map((row) => row.key));
-  return [
+  const rows: SourceRow[] = [
     ...bySource.map((row) => ({ ...row, latest: latest.get(row.key) ?? null })),
     ...options
       .filter((option) => option.key !== "" && !listed.has(option.key))
       .map((option) => ({ key: option.key, leads: 0, conversions: 0, rate: 0, latest: option.latest })),
   ];
+  if (grouping.shown.length === 0) return rows;
+  for (const name of grouping.shown) {
+    if (!rows.some((row) => row.key === name)) rows.push({ key: name, leads: 0, conversions: 0, rate: 0, latest: null });
+  }
+  return [...rows.filter((row) => row.key !== grouping.other), ...rows.filter((row) => row.key === grouping.other)];
 }
 
 /**
@@ -974,7 +1020,7 @@ export function summarise(
     duplicates: leads.filter((lead) => lead.result === "duplicate").length,
     open: leads.filter((lead) => lead.result === "open").length,
     rate: leads.length ? convertedInPeriod.length / leads.length : 0,
-    bySource: groupStats(leads, (lead) => lead.source),
+    bySource: groupStats(leads, (lead) => lead.sourceGroup),
     byOwner: teamStats(leads, model.people),
     byCourse: [...courses.entries()]
       .map(([key, count]) => ({ key, conversions: count }))

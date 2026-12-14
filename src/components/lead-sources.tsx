@@ -21,7 +21,10 @@ export function LeadSources({
   onPick,
   onShowAllTime,
   smallSampleBelow,
+  unranked = "",
 }: {
+  /** The row that gathers every other source. It sits last and is not given a rank. */
+  unranked?: string;
   rows: SourceRow[];
   /** The source the page is limited to, or null for every source. */
   picked: string | null;
@@ -66,7 +69,7 @@ export function LeadSources({
                   className={`border-b border-line last:border-0 ${selected ? "bg-brand-soft/60" : ""}`}
                 >
                   <td className={`py-3 pl-5 text-mute tabular-nums ${selected ? "shadow-[inset_3px_0_0_var(--color-brand)]" : ""}`}>
-                    {quiet ? "–" : index + 1}
+                    {quiet || row.key === unranked ? "–" : index + 1}
                   </td>
                   <td className="py-3 pr-3 font-medium text-navy">
                     <PersonName

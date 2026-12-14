@@ -172,7 +172,7 @@ describe("lead sources picked out by a saved Zoho filter", () => {
     expect(built.diagnostics.sourceViews).toEqual([{ name: "ELCAS", status: "missing", rule: "", unsupported: [], leads: 0 }]);
 
     const data = { preview: false, fields, records, tasks: [], availability: [], viewNames: ["All Leads", "My Leads"], viewsError: null, conversionDateMeta: {} } as unknown as HubData;
-    const check = buildChecks(data, built, HUB_CONFIG, null).find((item) => item.title.includes("ELCAS"));
+    const check = buildChecks(data, built, HUB_CONFIG, null).find((item) => item.title.includes("Zoho filter"));
     expect(check).toMatchObject({ level: "warn", title: 'The Zoho filter "ELCAS" was not found' });
     expect(check?.detail).toContain('"All Leads", "My Leads"');
   });

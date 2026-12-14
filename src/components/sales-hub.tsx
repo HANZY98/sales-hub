@@ -122,7 +122,11 @@ function Ready({
   const overall = useMemo(() => summarise(model, range, scopeId), [model, range, scopeId]);
   // Every source these leads have come from, so one that sent nothing in this period is still listed.
   const sourceRows = useMemo(
-    () => sourceTable(overall.bySource, sourceOptions(model, range, scopeId)),
+    () =>
+      sourceTable(overall.bySource, sourceOptions(model, range, scopeId), {
+        shown: HUB_CONFIG.shownSources,
+        other: HUB_CONFIG.otherSourcesName,
+      }),
     [overall, model, range, scopeId],
   );
   // A source picked in the Lead sources table limits the figures and the Leads tab to its leads.
@@ -246,6 +250,7 @@ function Ready({
           smallSampleBelow={HUB_CONFIG.smallSampleBelow}
           teamIds={teamIds}
           sourceRows={sourceRows}
+          otherSource={HUB_CONFIG.shownSources.length > 0 ? HUB_CONFIG.otherSourcesName : ""}
           source={sourceKey}
           onPickSource={setSource}
           onShowAllTime={period === "all" ? undefined : () => setPeriod("all")}

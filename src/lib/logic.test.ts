@@ -52,7 +52,13 @@ function lead(layout: string, values: Record<string, unknown>): ZohoRecord {
 const infoRequest = (values: Record<string, unknown>) => lead("Sales-Admissions", values);
 const applicant = (values: Record<string, unknown>) => lead("Admissions NEW", values);
 
-function model(records: ZohoRecord[], config: HubConfig = HUB_CONFIG) {
+/**
+ * The real settings, but with every lead source listed on its own rather than
+ * gathered under "Other", so the tests can use any source name.
+ */
+const EVERY_SOURCE: HubConfig = { ...HUB_CONFIG, shownSources: [] };
+
+function model(records: ZohoRecord[], config: HubConfig = EVERY_SOURCE) {
   return buildModel({
     config,
     fields: FIELDS,
@@ -344,6 +350,59 @@ describe("report figures", () => {
       // Nothing received in November: listed after the ranked sources, biggest first. Leads with no source are left out.
       { key: "Reed", leads: 0, conversions: 0, rate: 0, latest: new Date("2025-06-01T10:00:00Z") },
       { key: "Information Requests", leads: 0, conversions: 0, rate: 0, latest: new Date("2025-03-04T10:00:00Z") },
+    ]);
+  });
+
+  it("lists only the sources named in the settings and gathers the rest, and leads with no source, under Other", () => {
+    const grouped: HubConfig = { ...HUB_CONFIG, shownSources: ["Information Requests", "Level 3", "ELCAS"], otherSourcesName: "Other" };
+    const built = model(
+      [
+        infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Created_Time: "2026-11-10T10:00:00Z" }),
+        infoRequest({ Email: "b@example.com", Lead_Source: "Info Request", Created_Time: "2026-11-11T10:00:00Z" }),
+        infoRequest({ Email: "c@example.com", Lead_Source: "Reed", Created_Time: "2026-11-12T10:00:00Z" }),
+        infoRequest({ Email: "d@example.com", Lead_Source: "FB Lead", Created_Time: "2026-11-13T10:00:00Z" }),
+        infoRequest({ Email: "e@example.com", Lead_Source: "", Created_Time: "2026-11-14T10:00:00Z" }),
+        infoRequest({ Email: "f@example.com", Lead_Source: "Level 3 to 4", Created_Time: "2025-02-01T10:00:00Z" }),
+        applicant({ Email: "c@example.com", Lead_Status: "Totara Setting Up" }),
+      ],
+      grouped,
+    );
+    const november = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
+    const summary = summarise(built, november);
+    expect(summary.bySource).toEqual([
+      { key: "Other", leads: 3, conversions: 1, rate: 1 / 3 },
+      { key: "ELCAS", leads: 1, conversions: 0, rate: 0 },
+      { key: "Information Requests", leads: 1, conversions: 0, rate: 0 },
+    ]);
+    // Every lead is in a row, so the rows add up to the leads received.
+    expect(summary.bySource.reduce((sum, row) => sum + row.leads, 0)).toBe(summary.total);
+
+    // Each named source always has a row, in rank order, and Other is last however well it converts.
+    const table = sourceTable(summary.bySource, sourceOptions(built, november), { shown: grouped.shownSources, other: "Other" });
+    expect(table.map((row) => [row.key, row.leads])).toEqual([
+      ["ELCAS", 1],
+      ["Information Requests", 1],
+      ["Level 3", 0],
+      ["Other", 3],
+    ]);
+
+    // Picking Other shows its leads, each still under its own source.
+    expect(summarise(built, november, null, "Other").leads.map((lead) => lead.source).sort()).toEqual(["", "FB Lead", "Reed"]);
+    expect(built.diagnostics.otherSources).toEqual([
+      { name: "FB Lead", leads: 1 },
+      { name: "Level 3 to 4", leads: 1 },
+      { name: "No source set", leads: 1 },
+      { name: "Reed", leads: 1 },
+    ]);
+  });
+
+  it("uses the real settings to list Information Requests, Level 3 and ELCAS, with the rest as Other", () => {
+    expect(HUB_CONFIG.shownSources).toEqual(["Information Requests", "Level 3", "ELCAS"]);
+    expect(HUB_CONFIG.otherSourcesName).toBe("Other");
+    const built = model(records, HUB_CONFIG);
+    expect(summarise(built, { from: null, to: null }).bySource.map((row) => [row.key, row.leads])).toEqual([
+      ["ELCAS", 2],
+      ["Other", 2],
     ]);
   });
 
@@ -887,7 +946,8 @@ describe("sample data and setup check", () => {
   });
 
   it("raises problems when the layouts or state field can't be found", () => {
-    const renamed = sample.records.map((record) => ({ ...record, Layout: { id: "X", name: "Standard" } }));
+    // Neither the layout name nor the lead source is one the hub recognises.
+    const renamed = sample.records.map((record) => ({ ...record, Layout: { id: "X", name: "Standard" }, Lead_Source: "Web" }));
     const broken = buildModel({ config: HUB_CONFIG, fields: [], records: renamed });
     const titles = buildChecks({ ...data, preview: false, fields: [], records: renamed }, broken, HUB_CONFIG, director)
       .filter((check) => check.level === "problem")
