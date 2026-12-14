@@ -1,5 +1,6 @@
 import { num, pct } from "@/lib/format";
-import type { GroupStat, Summary, TaskSummary } from "@/lib/logic";
+import type { GroupStat, SourceRow, Summary, TaskSummary } from "@/lib/logic";
+import { LeadSources } from "./lead-sources";
 import { TaskTable, TeamTasksTable } from "./tasks";
 import { Bar, EmptyNote, Kpi, Panel, PersonName } from "./ui";
 
@@ -11,15 +12,12 @@ function RankTable({
   rows,
   smallSampleBelow,
   onPick,
-  pickTitle,
   empty = "No leads were received in this period.",
 }: {
   nameHeader: string;
   rows: (GroupStat & { id?: string })[];
   smallSampleBelow: number;
   onPick?: (id: string) => void;
-  /** Hover text for a name that can be clicked. */
-  pickTitle?: (name: string) => string;
   empty?: string;
 }) {
   if (rows.length === 0) return <EmptyNote>{empty}</EmptyNote>;
@@ -40,11 +38,7 @@ function RankTable({
           <tr key={row.id || row.key} className="border-b border-line last:border-0">
             <td className="py-3 pl-5 text-mute tabular-nums">{index + 1}</td>
             <td className="py-3 pr-3 font-medium text-navy">
-              <PersonName
-                name={row.key}
-                title={pickTitle?.(row.key)}
-                onPick={onPick && row.id ? () => onPick(row.id!) : undefined}
-              />
+              <PersonName name={row.key} onPick={onPick && row.id ? () => onPick(row.id!) : undefined} />
               {row.leads < smallSampleBelow ? (
                 <span className="ml-2 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium text-mute">small sample</span>
               ) : null}
@@ -77,8 +71,10 @@ export function Overview({
   courseFieldFound,
   smallSampleBelow,
   teamIds,
+  sourceRows,
   source,
   onPickSource,
+  onShowAllTime,
   onPickPerson,
   onShowTasks,
 }: {
@@ -92,9 +88,13 @@ export function Overview({
   tasksUnavailable: boolean;
   courseFieldFound: boolean;
   smallSampleBelow: number;
+  /** Every lead source, whether or not it sent leads in this period. Not limited to the picked source. */
+  sourceRows: SourceRow[];
   /** Name of the lead source the figures are limited to, or null for every source. */
   source: string | null;
-  onPickSource: (source: string) => void;
+  onPickSource: (source: string | null) => void;
+  /** Switches the period to all time. Left out when it already is. */
+  onShowAllTime?: () => void;
   onPickPerson?: (id: string) => void;
   onShowTasks: () => void;
 }) {
@@ -105,16 +105,13 @@ export function Overview({
     .sort((a, b) => b.leads - a.leads || a.key.localeCompare(b.key));
 
   const sources = (
-    <Panel title="Lead sources" hint={source ? `Showing ${source} only` : "Best to worst by conversion rate"}>
-      <RankTable
-        nameHeader="Source"
-        rows={source ? summary.bySource : summary.bySource.map((row) => ({ ...row, id: row.key }))}
-        smallSampleBelow={smallSampleBelow}
-        onPick={source ? undefined : onPickSource}
-        pickTitle={(name) => `Show ${name} leads only`}
-        empty={source && summary.total > 0 ? "These leads have no lead source set." : undefined}
-      />
-    </Panel>
+    <LeadSources
+      rows={sourceRows}
+      picked={source}
+      onPick={onPickSource}
+      onShowAllTime={onShowAllTime}
+      smallSampleBelow={smallSampleBelow}
+    />
   );
 
   const courses = (

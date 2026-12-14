@@ -15,6 +15,7 @@ import {
   resolveAccess,
   salesTeam,
   sourceOptions,
+  sourceTable,
   summarise,
   summariseTasks,
 } from "./logic";
@@ -326,6 +327,24 @@ describe("report figures", () => {
     expect(summarise(built, november, null, "").total).toBe(2);
     // No source picked is every lead, as before.
     expect(summarise(built, november).total).toBe(5);
+  });
+
+  it("lists a quiet lead source under the ranked ones, with no leads", () => {
+    const built = model([
+      ...records,
+      infoRequest({ Email: "e@example.com", Lead_Source: "", Created_Time: "2026-11-20T10:00:00Z" }),
+      infoRequest({ Email: "g@example.com", Lead_Source: "Info Request", Created_Time: "2025-03-04T10:00:00Z" }),
+      infoRequest({ Email: "h@example.com", Lead_Source: "Reed", Created_Time: "2025-03-05T10:00:00Z" }),
+      infoRequest({ Email: "i@example.com", Lead_Source: "Reed", Created_Time: "2025-06-01T10:00:00Z" }),
+    ]);
+    const november = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
+    expect(sourceTable(summarise(built, november).bySource, sourceOptions(built, november))).toEqual([
+      { key: "ELCAS", leads: 2, conversions: 1, rate: 0.5, latest: new Date("2026-11-11T10:00:00Z") },
+      { key: "Google", leads: 1, conversions: 0, rate: 0, latest: new Date("2026-11-12T10:00:00Z") },
+      // Nothing received in November: listed after the ranked sources, biggest first. Leads with no source are left out.
+      { key: "Reed", leads: 0, conversions: 0, rate: 0, latest: new Date("2025-06-01T10:00:00Z") },
+      { key: "Information Requests", leads: 0, conversions: 0, rate: 0, latest: new Date("2025-03-04T10:00:00Z") },
+    ]);
   });
 
   it("offers one person only the sources their own leads came from", () => {

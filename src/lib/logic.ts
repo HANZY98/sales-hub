@@ -897,6 +897,28 @@ export function sourceOptions(model: HubModel, range: DateRange, personId: strin
   );
 }
 
+/** A row of the Lead sources table. */
+export interface SourceRow extends GroupStat {
+  /** When the most recent lead from this source was received, on any date. */
+  latest: Date | null;
+}
+
+/**
+ * The Lead sources table: the sources that sent leads in the period, ranked,
+ * then every other named source the leads in view have ever come from, biggest
+ * first, so a source that has gone quiet is still listed with no leads.
+ */
+export function sourceTable(bySource: GroupStat[], options: SourceOption[]): SourceRow[] {
+  const latest = new Map(options.map((option) => [option.key, option.latest]));
+  const listed = new Set(bySource.map((row) => row.key));
+  return [
+    ...bySource.map((row) => ({ ...row, latest: latest.get(row.key) ?? null })),
+    ...options
+      .filter((option) => option.key !== "" && !listed.has(option.key))
+      .map((option) => ({ key: option.key, leads: 0, conversions: 0, rate: 0, latest: option.latest })),
+  ];
+}
+
 /**
  * Report figures for the chosen period. Leads received follow Created_Time.
  * Conversions follow the date the person first entered Preparing Enrolment

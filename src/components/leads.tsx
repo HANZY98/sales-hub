@@ -163,7 +163,18 @@ function LeadDrawer({ lead, data, onClose }: { lead: Lead | null; data: HubData;
   );
 }
 
-export function LeadsView({ leads, data }: { leads: Lead[]; data: HubData }) {
+export function LeadsView({
+  leads,
+  data,
+  source = null,
+  onClearSource,
+}: {
+  leads: Lead[];
+  data: HubData;
+  /** The lead source picked on the Overview, which these leads are already limited to. */
+  source?: string | null;
+  onClearSource?: () => void;
+}) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | LeadResult>("all");
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -214,6 +225,19 @@ export function LeadsView({ leads, data }: { leads: Lead[]; data: HubData }) {
             </button>
           ))}
         </div>
+        {source ? (
+          <button
+            type="button"
+            onClick={onClearSource}
+            title="Show leads from every source"
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm font-medium text-navy hover:border-mute"
+          >
+            Lead source: {source}
+            <span aria-hidden="true" className="text-mute">
+              ✕
+            </span>
+          </button>
+        ) : null}
         <p className="ml-auto text-sm text-mute tabular-nums">
           {num(filtered.length)} {filtered.length === 1 ? "lead" : "leads"}
         </p>
