@@ -13,6 +13,7 @@ import {
   buildTasks,
   resolveAccess,
   salesTeam,
+  sourceBreakdown,
   sourceOptions,
   sourceTable,
   summarise,
@@ -135,6 +136,12 @@ function Ready({
     () => (sourceKey == null ? overall : summarise(model, range, scopeId, sourceKey)),
     [overall, model, range, scopeId, sourceKey],
   );
+  // What the "Other" row is made of, listed under it when it is picked.
+  const otherSource = HUB_CONFIG.shownSources.length > 0 ? HUB_CONFIG.otherSourcesName : "";
+  const otherParts = useMemo(
+    () => (otherSource ? sourceBreakdown(model, range, scopeId, otherSource) : []),
+    [model, range, scopeId, otherSource],
+  );
   const taskSummary = useMemo(() => summariseTasks(tasks, range, scopeId), [tasks, range, scopeId]);
   const problems = checks.filter((check) => check.level === "problem");
   const tasksUnavailable = data.tasksError != null && data.tasks.length === 0 ? data.tasksError : null;
@@ -250,7 +257,8 @@ function Ready({
           smallSampleBelow={HUB_CONFIG.smallSampleBelow}
           teamIds={teamIds}
           sourceRows={sourceRows}
-          otherSource={HUB_CONFIG.shownSources.length > 0 ? HUB_CONFIG.otherSourcesName : ""}
+          otherSource={otherSource}
+          otherParts={otherParts}
           source={sourceKey}
           onPickSource={setSource}
           onShowAllTime={period === "all" ? undefined : () => setPeriod("all")}

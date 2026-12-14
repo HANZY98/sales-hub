@@ -73,6 +73,7 @@ export function Overview({
   teamIds,
   sourceRows,
   otherSource,
+  otherParts,
   source,
   onPickSource,
   onShowAllTime,
@@ -93,6 +94,8 @@ export function Overview({
   sourceRows: SourceRow[];
   /** Name of the row that gathers every source not listed on its own, or "" when every source is listed. */
   otherSource: string;
+  /** The sources that row is made of, with their own figures. Not limited to the picked source. */
+  otherParts: GroupStat[];
   /** Name of the lead source the figures are limited to, or null for every source. */
   source: string | null;
   onPickSource: (source: string | null) => void;
@@ -115,6 +118,7 @@ export function Overview({
       onShowAllTime={onShowAllTime}
       smallSampleBelow={smallSampleBelow}
       unranked={otherSource}
+      unrankedParts={otherParts}
     />
   );
 

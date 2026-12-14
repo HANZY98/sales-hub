@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { fmtDate, num, pct } from "@/lib/format";
-import type { SourceRow } from "@/lib/logic";
+import type { GroupStat, SourceRow } from "@/lib/logic";
 import { Bar, EmptyNote, Panel, PersonName } from "./ui";
 
 /** Rows shown before "Show more". Sources with leads in the period are always shown. */
@@ -24,9 +24,12 @@ export function LeadSources({
   onShowAllTime,
   smallSampleBelow,
   unranked = "",
+  unrankedParts = [],
 }: {
   /** The row that gathers every other source. It sits last and is not given a rank. */
   unranked?: string;
+  /** The sources that row is made of. They drop down under it while it is picked. */
+  unrankedParts?: GroupStat[];
   rows: SourceRow[];
   /** The source the page is limited to, or null for every source. */
   picked: string | null;
@@ -66,9 +69,11 @@ export function LeadSources({
               // Conversions follow their own date, so a source can have them in a period when it sent no leads.
               const noLeads = row.leads === 0;
               const quiet = noLeads && row.conversions === 0;
+              // The row for every other source opens to list them when it is picked.
+              const opens = row.key === unranked && unrankedParts.length > 0;
               return (
+                <Fragment key={row.key}>
                 <tr
-                  key={row.key}
                   aria-current={selected ? "true" : undefined}
                   className={`border-b border-line last:border-0 ${selected ? "bg-brand-soft/60" : ""}`}
                 >
@@ -78,9 +83,22 @@ export function LeadSources({
                   <td className="py-3 pr-3 font-medium text-navy">
                     <PersonName
                       name={row.key}
-                      title={selected ? "Show all sources" : `Show ${row.key} leads only`}
+                      title={
+                        opens
+                          ? selected
+                            ? "Hide these sources and show all sources"
+                            : `Show ${row.key} leads only and list the sources counted here`
+                          : selected
+                            ? "Show all sources"
+                            : `Show ${row.key} leads only`
+                      }
                       onPick={() => onPick(selected ? null : row.key)}
                     />
+                    {opens ? (
+                      <span className="ml-1.5 text-[11px] text-mute" aria-hidden="true">
+                        {selected ? "▾" : "▸"}
+                      </span>
+                    ) : null}
                     {noLeads ? (
                       row.latest ? (
                         <span className="ml-2 text-[11px] font-medium whitespace-nowrap text-mute">
@@ -104,6 +122,25 @@ export function LeadSources({
                     </div>
                   </td>
                 </tr>
+                {opens && selected
+                  ? unrankedParts.map((part) => (
+                      <tr key={`${row.key}:${part.key}`} className="border-b border-line bg-panel/50 text-[13px] last:border-0">
+                        <td className="py-2 pl-5" />
+                        <td className="py-2 pr-3 pl-4 text-charcoal">{part.key}</td>
+                        <td className="py-2 pr-4 text-right text-charcoal tabular-nums">{num(part.leads)}</td>
+                        <td className="py-2 pr-4 text-right text-charcoal tabular-nums">{num(part.conversions)}</td>
+                        <td className="py-2 pr-5">
+                          <div className="flex items-center gap-2.5">
+                            <Bar share={topRate > 0 ? part.rate / topRate : 0} />
+                            <span className="w-12 shrink-0 text-right text-charcoal tabular-nums">
+                              {pct(part.rate, part.leads)}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  : null}
+                </Fragment>
               );
             })}
           </tbody>

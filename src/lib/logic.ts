@@ -931,6 +931,32 @@ function teamStats(leads: Lead[], converted: Lead[], people: Person[]): OwnerSta
   return ranked(groups.values());
 }
 
+/**
+ * The sources counted together in one row of the Lead sources table, such as
+ * "Other", each with its own figures, biggest first. They are worked out as
+ * the row is, so they add up to it. Leads with no source are listed as
+ * "No source set".
+ */
+export function sourceBreakdown(
+  model: HubModel,
+  range: DateRange,
+  personId: string | null,
+  group: string,
+): GroupStat[] {
+  const scoped = model.leads.filter(
+    (lead) => (personId == null || lead.creditIds.includes(personId)) && lead.sourceGroup === group,
+  );
+  const own = (lead: Lead) => {
+    const plain = norm(lead.source);
+    return plain === "" || plain === "notset" || plain === "none" ? "No source set" : lead.source.trim();
+  };
+  return groupStats(
+    scoped.filter((lead) => inRange(lead.created, range)),
+    scoped.filter((lead) => lead.result === "converted" && inRange(lead.conversionDate, range)),
+    own,
+  ).sort((a, b) => b.leads - a.leads || b.conversions - a.conversions || a.key.localeCompare(b.key));
+}
+
 /** A lead source that can be picked to show its leads on their own. */
 export interface SourceOption {
   /** The source as reported, or "" for leads with no source set. */

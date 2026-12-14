@@ -14,6 +14,7 @@ import {
   detectStateField,
   resolveAccess,
   salesTeam,
+  sourceBreakdown,
   sourceOptions,
   sourceTable,
   summarise,
@@ -385,6 +386,16 @@ describe("report figures", () => {
       ["Level 3", 0],
       ["Other", 3],
     ]);
+
+    // Other drops down to the sources counted in it, biggest first, and they add up to its row.
+    const parts = sourceBreakdown(built, november, null, "Other");
+    expect(parts).toEqual([
+      { key: "Reed", leads: 1, conversions: 1, rate: 1 },
+      { key: "FB Lead", leads: 1, conversions: 0, rate: 0 },
+      { key: "No source set", leads: 1, conversions: 0, rate: 0 },
+    ]);
+    expect(parts.reduce((sum, part) => sum + part.leads, 0)).toBe(3);
+    expect(sourceBreakdown(built, { from: null, to: null }, null, "Other").map((part) => part.key)).toContain("Level 3 to 4");
 
     // Picking Other shows its leads, each still under its own source.
     expect(summarise(built, november, null, "Other").leads.map((lead) => lead.source).sort()).toEqual(["", "FB Lead", "Reed"]);
