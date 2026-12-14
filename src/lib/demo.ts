@@ -29,7 +29,7 @@ const STATES = [
   "Preparing Enrolment Contract",
   "Pending Applicant To Sign",
   "Totara Setting Up",
-  "Enrolled Finished Admissions Process",
+  "Enrole/Finished Admissions Process",
   "Applicant Rejected",
   "Applicant Restarted",
 ];

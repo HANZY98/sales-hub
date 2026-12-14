@@ -30,7 +30,7 @@ const STATE_FIELD: ZohoField = {
     "Preparing Enrolment Contract",
     "Pending Applicant To Sign",
     "Totara Setting Up",
-    "Enrolled Finished Admissions Process",
+    "Enrole/Finished Admissions Process",
     "Applicant Rejected",
   ].map((value) => ({ display_value: value, actual_value: value })),
 };
@@ -75,8 +75,8 @@ describe("conversion rule", () => {
       "Preparing Enrolment Contract",
       "Pending Applicant To Sign",
       "Totara Setting Up",
-      "Enrolled Finished Admissions Process",
-      "Enrolled/Finished Admissions Process",
+      "Enrole/Finished Admissions Process",
+      "Enrole Finished Admissions Process",
     ]) {
       const result = model([infoRequest({ Email: "jo@example.com" }), applicant({ Email: "jo@example.com", Lead_Status: state })]);
       expect(result.leads[0].result).toBe("converted");
@@ -101,7 +101,7 @@ describe("conversion rule", () => {
   it("ignores spacing and punctuation differences in state names", () => {
     const result = model([
       infoRequest({ Email: "jo@example.com" }),
-      applicant({ Email: "jo@example.com", Lead_Status: "Enrolled/Finished  Admissions Process" }),
+      applicant({ Email: "jo@example.com", Lead_Status: "Enrole / Finished  Admissions Process" }),
     ]);
     expect(result.leads[0].result).toBe("converted");
   });
