@@ -11,12 +11,15 @@ function RankTable({
   rows,
   smallSampleBelow,
   onPick,
+  pickTitle,
   empty = "No leads were received in this period.",
 }: {
   nameHeader: string;
   rows: (GroupStat & { id?: string })[];
   smallSampleBelow: number;
   onPick?: (id: string) => void;
+  /** Hover text for a name that can be clicked. */
+  pickTitle?: (name: string) => string;
   empty?: string;
 }) {
   if (rows.length === 0) return <EmptyNote>{empty}</EmptyNote>;
@@ -37,7 +40,11 @@ function RankTable({
           <tr key={row.id || row.key} className="border-b border-line last:border-0">
             <td className="py-3 pl-5 text-mute tabular-nums">{index + 1}</td>
             <td className="py-3 pr-3 font-medium text-navy">
-              <PersonName name={row.key} onPick={onPick && row.id ? () => onPick(row.id!) : undefined} />
+              <PersonName
+                name={row.key}
+                title={pickTitle?.(row.key)}
+                onPick={onPick && row.id ? () => onPick(row.id!) : undefined}
+              />
               {row.leads < smallSampleBelow ? (
                 <span className="ml-2 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium text-mute">small sample</span>
               ) : null}
@@ -70,6 +77,8 @@ export function Overview({
   courseFieldFound,
   smallSampleBelow,
   teamIds,
+  source,
+  onPickSource,
   onPickPerson,
   onShowTasks,
 }: {
@@ -83,6 +92,9 @@ export function Overview({
   tasksUnavailable: boolean;
   courseFieldFound: boolean;
   smallSampleBelow: number;
+  /** Name of the lead source the figures are limited to, or null for every source. */
+  source: string | null;
+  onPickSource: (source: string) => void;
   onPickPerson?: (id: string) => void;
   onShowTasks: () => void;
 }) {
@@ -93,8 +105,15 @@ export function Overview({
     .sort((a, b) => b.leads - a.leads || a.key.localeCompare(b.key));
 
   const sources = (
-    <Panel title="Lead sources" hint="Best to worst by conversion rate">
-      <RankTable nameHeader="Source" rows={summary.bySource} smallSampleBelow={smallSampleBelow} />
+    <Panel title="Lead sources" hint={source ? `Showing ${source} only` : "Best to worst by conversion rate"}>
+      <RankTable
+        nameHeader="Source"
+        rows={source ? summary.bySource : summary.bySource.map((row) => ({ ...row, id: row.key }))}
+        smallSampleBelow={smallSampleBelow}
+        onPick={source ? undefined : onPickSource}
+        pickTitle={(name) => `Show ${name} leads only`}
+        empty={source && summary.total > 0 ? "These leads have no lead source set." : undefined}
+      />
     </Panel>
   );
 
@@ -152,7 +171,9 @@ export function Overview({
           note={
             summary.duplicates > 0
               ? `Includes ${num(summary.duplicates)} repeat ${summary.duplicates === 1 ? "enquiry" : "enquiries"}`
-              : "Leads on the sales layout"
+              : source
+                ? `Lead source: ${source}`
+                : "Leads on the sales layout"
           }
           tone="text-navy"
           info={
@@ -278,7 +299,7 @@ export function Overview({
         wins. A converted applicant with no matching sales enquiry counts as one lead and one conversion. A lead counts for
         its owner and for the person selected to take the call
         {whole ? ", so one lead can count for two people in Team ranked; the overview totals count it once" : ""}. Task figures
-        are as things stand now.
+        are as things stand now{source ? " and are not limited to the chosen lead source" : ""}.
       </p>
     </div>
   );

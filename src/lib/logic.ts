@@ -856,13 +856,63 @@ function teamStats(leads: Lead[], people: Person[]): OwnerStat[] {
   return ranked(groups.values());
 }
 
+/** A lead source that can be picked to show its leads on their own. */
+export interface SourceOption {
+  /** The source as reported, or "" for leads with no source set. */
+  key: string;
+  label: string;
+  /** Leads received from this source in the chosen period. */
+  leads: number;
+  /** Leads received from this source on any date. */
+  allTime: number;
+  /** When the most recent lead from this source was received. */
+  latest: Date | null;
+}
+
+/** The source a lead is filtered under: its reported source, or "" when none is set. */
+function sourceKeyOf(lead: Lead): string {
+  const key = lead.source.trim();
+  const plain = norm(key);
+  return plain === "" || plain === "notset" || plain === "none" ? "" : key;
+}
+
+/**
+ * Every lead source the leads in view have ever come from, biggest first, so
+ * a source stays on offer in a period when it sent nothing. Leads with no
+ * source set are offered last. With a personId, only that person's leads count.
+ */
+export function sourceOptions(model: HubModel, range: DateRange, personId: string | null = null): SourceOption[] {
+  const options = new Map<string, SourceOption>();
+  for (const lead of model.leads) {
+    if (personId != null && !lead.creditIds.includes(personId)) continue;
+    const key = sourceKeyOf(lead);
+    const option = options.get(key) ?? { key, label: key || "No source set", leads: 0, allTime: 0, latest: null };
+    option.allTime++;
+    if (inRange(lead.created, range)) option.leads++;
+    if (lead.created && (!option.latest || lead.created > option.latest)) option.latest = lead.created;
+    options.set(key, option);
+  }
+  return [...options.values()].sort(
+    (a, b) => Number(a.key === "") - Number(b.key === "") || b.allTime - a.allTime || a.label.localeCompare(b.label),
+  );
+}
+
 /**
  * Report figures for the chosen period. Leads received follow Created_Time.
  * Conversions follow the date the person first entered Preparing Enrolment
- * Contract. With a personId, only that person's leads are included.
+ * Contract. With a personId, only that person's leads are included. With a
+ * source, only leads from that lead source ("" means no source set).
  */
-export function summarise(model: HubModel, range: DateRange, personId: string | null = null): Summary {
-  const scoped = model.leads.filter((lead) => personId == null || lead.creditIds.includes(personId));
+export function summarise(
+  model: HubModel,
+  range: DateRange,
+  personId: string | null = null,
+  source: string | null = null,
+): Summary {
+  const scoped = model.leads.filter(
+    (lead) =>
+      (personId == null || lead.creditIds.includes(personId)) && (source == null || sourceKeyOf(lead) === source),
+  );
   const leads = scoped.filter((lead) => inRange(lead.created, range));
   const convertedInPeriod = scoped.filter(
     (lead) => lead.result === "converted" && inRange(lead.conversionDate, range),

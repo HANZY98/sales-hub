@@ -5,10 +5,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import logo from "@/assets/unicourse-logo.png";
 import { HUB_CONFIG } from "@/config/hub";
 import { buildChecks } from "@/lib/checks";
-import { describeRange, fmtTime, rangeFor, type CustomRange, type RangeKey } from "@/lib/format";
+import { describeRange, fmtDate, fmtTime, rangeFor, type CustomRange, type RangeKey } from "@/lib/format";
 import { sampleHistoricStudents } from "@/lib/demo";
 import { loadHistoricStudents } from "@/lib/historic";
-import { buildModel, buildTasks, resolveAccess, salesTeam, summarise, summariseTasks, type Access } from "@/lib/logic";
+import {
+  buildModel,
+  buildTasks,
+  resolveAccess,
+  salesTeam,
+  sourceOptions,
+  summarise,
+  summariseTasks,
+  type Access,
+} from "@/lib/logic";
 import type { HubData, Viewer } from "@/lib/types";
 import { describeError, HubLoadError, loadHubData } from "@/lib/zoho";
 import { CalendarView } from "./calendar";
@@ -16,6 +25,7 @@ import { LeadsView } from "./leads";
 import { Overview } from "./overview";
 import { PeriodPicker } from "./period-picker";
 import { SetupCheck } from "./setup-check";
+import { SourceFilter } from "./source-filter";
 import { TasksView } from "./tasks";
 import { inputClass } from "./ui";
 
@@ -53,6 +63,8 @@ function Ready({
   setCustomRange,
   personId,
   setPersonId,
+  source,
+  setSource,
   setPreviewAs,
   onDataChange,
 }: {
@@ -67,6 +79,9 @@ function Ready({
   setCustomRange: (range: CustomRange) => void;
   personId: string;
   setPersonId: (id: string) => void;
+  /** The lead source picked on the Overview and Leads tabs; null is every source. */
+  source: string | null;
+  setSource: (source: string | null) => void;
   setPreviewAs: (id: string) => void;
   onDataChange: (next: Pick<HubData, "records" | "availability">) => void;
 }) {
@@ -102,8 +117,13 @@ function Ready({
   const scopeId = company ? (picked?.id ?? null) : (viewer?.id ?? "");
   const whole = company && !picked;
 
+  // Every source these leads have come from, so one that sent nothing in this period can still be picked.
+  const sources = useMemo(() => sourceOptions(model, range, scopeId), [model, range, scopeId]);
+  const pickedSource = source == null ? null : (sources.find((option) => option.key === source) ?? null);
+  const sourceKey = pickedSource ? pickedSource.key : null;
+
   // Leads count for their owner and their call taker; tasks for their owner.
-  const summary = useMemo(() => summarise(model, range, scopeId), [model, range, scopeId]);
+  const summary = useMemo(() => summarise(model, range, scopeId, sourceKey), [model, range, scopeId, sourceKey]);
   const taskSummary = useMemo(() => summariseTasks(tasks, range, scopeId), [tasks, range, scopeId]);
   const problems = checks.filter((check) => check.level === "problem");
   const tasksUnavailable = data.tasksError != null && data.tasks.length === 0 ? data.tasksError : null;
@@ -188,6 +208,25 @@ function Ready({
         </div>
       ) : null}
 
+      {tab === "overview" || tab === "leads" ? (
+        <>
+          <SourceFilter options={sources} value={sourceKey} onChange={setSource} />
+          {pickedSource && pickedSource.leads === 0 ? (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-white px-4 py-3 text-sm text-charcoal">
+              <span>
+                No {pickedSource.key ? `${pickedSource.label} leads` : "leads without a source"} were received in this period.
+                {pickedSource.latest ? ` The most recent arrived on ${fmtDate(pickedSource.latest)}.` : ""}
+              </span>
+              {period !== "all" ? (
+                <button type="button" onClick={() => setPeriod("all")} className="font-semibold text-brand-strong hover:underline">
+                  Show all time
+                </button>
+              ) : null}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+
       {tab === "calendar" ? (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           {company ? (
@@ -218,6 +257,8 @@ function Ready({
           courseFieldFound={model.diagnostics.courseField != null}
           smallSampleBelow={HUB_CONFIG.smallSampleBelow}
           teamIds={teamIds}
+          source={pickedSource ? pickedSource.label : null}
+          onPickSource={setSource}
           onPickPerson={company ? setPersonId : undefined}
           onShowTasks={() => setTab("tasks")}
         />
@@ -262,6 +303,7 @@ export function SalesHub() {
   const [period, setPeriod] = useState<RangeKey>("month");
   const [customRange, setCustomRange] = useState<CustomRange | null>(null);
   const [personId, setPersonId] = useState(WHOLE_COMPANY);
+  const [source, setSource] = useState<string | null>(null);
   const [previewAs, setPreviewAs] = useState("");
 
   const load = useCallback(() => {
@@ -371,6 +413,8 @@ export function SalesHub() {
             setCustomRange={setCustomRange}
             personId={personId}
             setPersonId={setPersonId}
+            source={source}
+            setSource={setSource}
             setPreviewAs={setPreviewAs}
             onDataChange={(next) =>
               setStatus((current) =>

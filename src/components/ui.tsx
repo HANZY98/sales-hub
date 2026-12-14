@@ -44,14 +44,14 @@ export function Kpi({
   );
 }
 
-/** A team member's name, as a button when clicking it opens that person's figures. */
-export function PersonName({ name, onPick }: { name: string; onPick?: () => void }) {
+/** A team member's or lead source's name, as a button when clicking it shows its figures on their own. */
+export function PersonName({ name, onPick, title }: { name: string; onPick?: () => void; title?: string }) {
   if (!onPick) return <>{name}</>;
   return (
     <button
       type="button"
       onClick={onPick}
-      title={`Show ${name} on their own`}
+      title={title ?? `Show ${name} on their own`}
       className="text-left font-medium text-navy underline decoration-mute/60 underline-offset-4 hover:text-brand-strong hover:decoration-brand-strong"
     >
       {name}

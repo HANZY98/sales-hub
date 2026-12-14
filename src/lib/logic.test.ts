@@ -14,6 +14,7 @@ import {
   detectStateField,
   resolveAccess,
   salesTeam,
+  sourceOptions,
   summarise,
   summariseTasks,
 } from "./logic";
@@ -288,6 +289,49 @@ describe("report figures", () => {
       { key: "HNC", conversions: 1 },
       { key: "HND", conversions: 1 },
     ]);
+  });
+
+  it("limits every figure to one lead source when a source is picked", () => {
+    const summary = summarise(model(records), { from: null, to: null }, null, "ELCAS");
+    expect(summary.total).toBe(2);
+    expect(summary.conversions).toBe(1);
+    expect(summary.open).toBe(1);
+    expect(summary.leads.map((lead) => lead.source)).toEqual(["ELCAS", "ELCAS"]);
+    expect(summary.bySource).toEqual([{ key: "ELCAS", leads: 2, conversions: 1, rate: 0.5 }]);
+    expect(summary.byOwner.map((group) => group.key)).toEqual(["Ann"]);
+    expect(summary.byCourse).toEqual([{ key: "HNC", conversions: 1 }]);
+  });
+
+  it("keeps a lead source on offer in a period when it sent no leads", () => {
+    const built = model([
+      ...records,
+      infoRequest({ Email: "e@example.com", Lead_Source: "", Created_Time: "2026-11-20T10:00:00Z" }),
+      infoRequest({ Email: "f@example.com", Lead_Source: "Not set", Created_Time: "2026-11-21T10:00:00Z" }),
+      infoRequest({ Email: "g@example.com", Lead_Source: "Info Request", Created_Time: "2025-03-04T10:00:00Z" }),
+    ]);
+    const november = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
+    expect(sourceOptions(built, november)).toEqual([
+      { key: "ELCAS", label: "ELCAS", leads: 2, allTime: 2, latest: new Date("2026-11-11T10:00:00Z") },
+      { key: "Google", label: "Google", leads: 1, allTime: 2, latest: new Date("2026-11-12T10:00:00Z") },
+      // Sources that are the same thing are offered once, under the reported name.
+      { key: "Information Requests", label: "Information Requests", leads: 0, allTime: 1, latest: new Date("2025-03-04T10:00:00Z") },
+      // Blank and "Not set" are one choice, offered last however many leads it has.
+      { key: "", label: "No source set", leads: 2, allTime: 2, latest: new Date("2026-11-21T10:00:00Z") },
+    ]);
+
+    const none = summarise(built, november, null, "Information Requests");
+    expect(none.total).toBe(0);
+    expect(none.leads).toEqual([]);
+    expect(summarise(built, { from: null, to: null }, null, "Information Requests").total).toBe(1);
+    expect(summarise(built, november, null, "").total).toBe(2);
+    // No source picked is every lead, as before.
+    expect(summarise(built, november).total).toBe(5);
+  });
+
+  it("offers one person only the sources their own leads came from", () => {
+    const built = model(records);
+    const ann = built.people.find((person) => person.name === "Ann")!;
+    expect(sourceOptions(built, { from: null, to: null }, ann.id).map((option) => option.key)).toEqual(["ELCAS"]);
   });
 
   it("dates a conversion on first Preparing Enrolment Contract, not the enquiry Created Time", () => {
