@@ -859,6 +859,8 @@ describe("sample data and setup check", () => {
     },
     availabilityTruncated: false,
     availabilityError: null,
+    viewNames: sample.views.map((view) => String(view.name)),
+    viewsError: null,
     viewer: null,
     truncated: false,
     loadError: null,
@@ -870,6 +872,7 @@ describe("sample data and setup check", () => {
     config: HUB_CONFIG,
     fields: sample.fields,
     records: sample.records,
+    views: sample.views,
     conversionDates,
   });
   const [director, adviser] = sample.previewViewers;

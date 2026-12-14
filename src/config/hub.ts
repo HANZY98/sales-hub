@@ -21,6 +21,15 @@ export interface HubConfig {
    * the Setup check still lists each source as Zoho has it.
    */
   sourceGroups: { name: string; sources: string[] }[];
+  /**
+   * Saved filters on the module in Zoho that mark a lead source, by name. A
+   * lead that meets a filter's rule is reported under the filter's name
+   * instead of its Lead Source field. The rule itself is read from Zoho each
+   * time the hub loads, so it is edited in Zoho, not here. When a lead meets
+   * more than one, the first listed wins. The filter must be shared with
+   * everyone who uses the hub.
+   */
+  sourceViews: string[];
   /** Admissions New Blueprint states that count as a sale. */
   convertedStates: string[];
   /** Field API names. null means the hub finds the field itself. */
@@ -106,6 +115,11 @@ export const HUB_CONFIG: HubConfig = {
 
   // The CRM has the same source under two names: "Information Requests" and "Info Request".
   sourceGroups: [{ name: "Information Requests", sources: ["Info Request", "Info Requests", "Information Request"] }],
+
+  // Every enquiry now arrives with the Lead Source "Information Requests"; the
+  // "ELCAS" filter saved on Leads in Zoho picks the ELCAS ones out by the
+  // answers in the supporting statement. Add other filters here by name.
+  sourceViews: ["ELCAS"],
 
   // An applicant at any of these states is a conversion. Spacing and
   // punctuation are ignored when matching, but spelling is not: the CRM's

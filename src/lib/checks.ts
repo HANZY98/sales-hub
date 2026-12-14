@@ -268,6 +268,47 @@ export function buildChecks(
     });
   }
 
+  // Saved Zoho filters that pick a lead source out of the enquiries.
+  const visibleFilters =
+    data.viewNames.length > 0
+      ? ` Filters this sign-in can see on ${config.module}: ${quoted(data.viewNames)}.`
+      : " No saved filters came back for this sign-in.";
+  for (const view of diagnostics.sourceViews) {
+    if (view.status === "applied") {
+      checks.push({
+        level: view.leads > 0 ? "ok" : "warn",
+        title: `Lead source "${view.name}" comes from the Zoho filter "${view.name}": ${count(view.leads)} sales leads`,
+        detail:
+          `A lead that meets the filter is reported under "${view.name}" instead of its Lead Source field. The rule is read from Zoho each time the hub loads: ${view.rule}.` +
+          (view.leads === 0 ? " No sales lead meets it, so check the rule in Zoho." : ""),
+      });
+    } else if (view.status === "unsupported") {
+      checks.push({
+        level: "warn",
+        title: `The Zoho filter "${view.name}" can't be applied`,
+        detail: `Its rule uses ${quoted(view.unsupported)}, which the hub can't work out for itself, so these leads stay under their Lead Source field rather than being miscounted. The rule: ${view.rule}.`,
+      });
+    } else if (view.status === "noRule") {
+      checks.push({
+        level: "warn",
+        title: `The Zoho filter "${view.name}" came back without a rule`,
+        detail: `Zoho listed the filter but not its conditions${
+          data.viewsError ? ` (${data.viewsError})` : ""
+        }, so these leads stay under their Lead Source field.`,
+      });
+    } else {
+      checks.push({
+        level: "warn",
+        title: `The Zoho filter "${view.name}" was not found`,
+        detail:
+          (data.viewsError
+            ? `The saved filters could not be read. Zoho returned: ${data.viewsError}.`
+            : `The hub settings list it as a lead source, but no saved filter on ${config.module} has that name for this sign-in.${visibleFilters}`) +
+          " Until it is found, these leads stay under their Lead Source field. The filter must be shared with everyone who uses the hub.",
+      });
+    }
+  }
+
   if (diagnostics.courseField) {
     const others = diagnostics.courseCandidates.filter((field) => field !== diagnostics.courseField).map(fieldLabel);
     checks.push({

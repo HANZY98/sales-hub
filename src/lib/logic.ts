@@ -6,7 +6,8 @@
 import type { HubConfig } from "../config/hub";
 import { hashEmail, hashName, hashPhone, type HistoricStudent } from "./historic";
 import { sha256 } from "./sha256";
-import type { Viewer, ZohoField, ZohoRecord } from "./types";
+import type { Viewer, ZohoCustomView, ZohoField, ZohoRecord } from "./types";
+import { resolveSourceViews, sourceViewOf, type SourceViewStatus } from "./views";
 
 export type LeadResult = "converted" | "duplicate" | "open";
 export type LayoutKind = "sales" | "admissions" | "other" | "unknown";
@@ -61,6 +62,11 @@ export interface Diagnostics {
   states: { name: string; applicants: number; counted: boolean }[];
   /** Converted states from the settings that the state picklist does not contain. */
   statesNotInPicklist: string[];
+  /**
+   * The saved Zoho filters listed as lead sources in the settings: whether
+   * each was found and applied, and how many sales leads it picked out.
+   */
+  sourceViews: (SourceViewStatus & { leads: number })[];
   totals: {
     records: number;
     salesLeads: number;
@@ -452,6 +458,11 @@ export function buildModel(input: {
   /** Historic students used as a second conversion source. Empty means Blueprint only. */
   historic?: HistoricStudent[];
   /**
+   * Saved filters from Zoho, with their rules. A lead that meets one listed
+   * in the settings is reported under the filter's name, not its Lead Source.
+   */
+  views?: ZohoCustomView[];
+  /**
    * Applicant record id → first date they entered Preparing Enrolment Contract.
    * Built from Zoho's timeline (or sample data in the preview).
    */
@@ -484,6 +495,12 @@ export function buildModel(input: {
   const isConvertedState = (state: string) => state !== "" && convertedSet.has(norm(state));
 
   const layoutInfoMissing = records.length > 0 && !records.some((record) => layoutNameOf(record));
+
+  // Saved Zoho filters that mark a lead source, such as "ELCAS".
+  const sourceViews = resolveSourceViews(input.views ?? [], config.sourceViews);
+  const viewLeads = new Map<string, number>();
+  const reportedSource = (record: ZohoRecord, source: string): string =>
+    sourceViewOf(record, sourceViews.views) ?? sourceName(source, config);
 
   const layoutCounts = new Map<string, { name: string; kind: LayoutKind; records: number }>();
   const groupCounts = new Map<string, { layout: string; source: string; kind: LayoutKind; records: number }>();
@@ -533,11 +550,13 @@ export function buildModel(input: {
       const taker = callApi ? lookupOf(record[callApi]) : { id: "", name: "" };
       if (taker.name === "-None-") taker.name = "";
       if (taker.id || taker.name) callTakers.set(String(record.id), taker);
+      const view = sourceViewOf(record, sourceViews.views);
+      if (view) viewLeads.set(view, (viewLeads.get(view) ?? 0) + 1);
       salesLeads.push({
         id: String(record.id),
         name: recordName(record),
         email,
-        source: sourceName(source, config),
+        source: view ?? sourceName(source, config),
         owner: owner.name,
         ownerId: owner.id,
         callTaker: taker.name,
@@ -557,7 +576,7 @@ export function buildModel(input: {
         id: String(record.id),
         name: recordName(record),
         email,
-        source: sourceName(source, config),
+        source: reportedSource(record, source),
         owner: owner.name,
         ownerId: owner.id,
         state,
@@ -780,6 +799,7 @@ export function buildModel(input: {
       })),
       statesNotInPicklist:
         picklistStates.length > 0 ? config.convertedStates.filter((state) => !picklistNorm.includes(norm(state))) : [],
+      sourceViews: sourceViews.statuses.map((status) => ({ ...status, leads: viewLeads.get(status.name) ?? 0 })),
       totals: {
         records: records.length,
         salesLeads: salesLeadCount,

@@ -27,6 +27,27 @@ export interface ZohoLayout {
   sections?: ZohoSection[];
 }
 
+/**
+ * The rule of a saved filter: either one condition (field, comparator, value)
+ * or a group of rules joined by "and" or "or".
+ */
+export interface ZohoCriteria {
+  group_operator?: string;
+  group?: ZohoCriteria[];
+  comparator?: string;
+  field?: { api_name?: string } | string;
+  value?: unknown;
+}
+
+/** A saved filter (custom view) on a module. */
+export interface ZohoCustomView {
+  id?: string | number;
+  name?: string;
+  display_value?: string;
+  system_defined?: boolean;
+  criteria?: ZohoCriteria | null;
+}
+
 /** The person signed in to Zoho CRM. */
 export interface Viewer {
   /** Zoho user id. Leads and tasks are matched to their owner by this. */
@@ -45,6 +66,12 @@ export interface HubData {
   layouts: ZohoLayout[];
   records: ZohoRecord[];
   tasks: ZohoRecord[];
+  /** The saved filters listed as lead sources in the hub settings, with their rules, as far as Zoho returned them. */
+  views: ZohoCustomView[];
+  /** Names of every saved filter on the module that this user can see. */
+  viewNames: string[];
+  /** Why the saved filters could not be read, when they could not. */
+  viewsError: string | null;
   /**
    * Applicant id → first date they entered Preparing Enrolment Contract,
    * read from each applicant's Zoho timeline.

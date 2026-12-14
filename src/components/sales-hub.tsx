@@ -97,6 +97,7 @@ function Ready({
         records: data.records,
         viewer,
         historic,
+        views: data.views,
         conversionDates: data.conversionDates,
       }),
     [data, viewer, historic],

@@ -6,7 +6,26 @@
  * The shapes match what Zoho returns, so the same code runs in both cases.
  */
 import { hashEmail, hashName, hashPhone, type HistoricStudent } from "./historic";
-import type { Viewer, ZohoField, ZohoLayout, ZohoRecord } from "./types";
+import type { Viewer, ZohoCustomView, ZohoField, ZohoLayout, ZohoRecord } from "./types";
+
+/** The answers the enquiry form writes at the top of the supporting statement. */
+const statement = (served: boolean) =>
+  `Have you served/have you served in the armed forces?: ${served ? "Yes" : "No"}\n\nDo you have relevant prior experience/qualifications?: Yes\n\nSample supporting statement.`;
+
+/** A made-up saved filter, shaped as Zoho returns one, that picks out the enquiries from people who have served. */
+const SAMPLE_VIEWS: ZohoCustomView[] = [
+  {
+    id: "V1",
+    name: "ELCAS",
+    display_value: "ELCAS",
+    system_defined: false,
+    criteria: {
+      comparator: "contains",
+      field: { api_name: "Optional_Supporting_Statment" },
+      value: "Have you served/have you served in the armed forces?: Yes",
+    },
+  },
+];
 
 const STATES = [
   "Applied - Started Check",
@@ -103,6 +122,7 @@ export function buildSampleData(now: Date): {
   records: ZohoRecord[];
   tasks: ZohoRecord[];
   availability: ZohoRecord[];
+  views: ZohoCustomView[];
   previewViewers: Viewer[];
 } {
   const random = seeded(20261202);
@@ -129,6 +149,7 @@ export function buildSampleData(now: Date): {
     field("Call_Taken_By", "Call taken by", "userlookup"),
     field("Preferred_Contact_Date_Time", "Preferred Contact Date & Time", "datetime"),
     field("Enquiry", "Your question", "textarea"),
+    field("Optional_Supporting_Statment", "Optional Supporting Statement", "textarea"),
     field("Lead_Status", "Lead Status", "picklist", STATES),
     field("Owner", "Lead Owner", "ownerlookup"),
     field("Created_Time", "Created Time", "datetime"),
@@ -145,7 +166,14 @@ export function buildSampleData(now: Date): {
       contact,
       {
         display_label: "Enquiry",
-        fields: layoutFields(["Course", "Call_Requested", "Call_Taken_By", "Preferred_Contact_Date_Time", "Enquiry"]),
+        fields: layoutFields([
+          "Course",
+          "Call_Requested",
+          "Call_Taken_By",
+          "Preferred_Contact_Date_Time",
+          "Enquiry",
+          "Optional_Supporting_Statment",
+        ]),
       },
       { display_label: "Lead information", fields: layoutFields(["Lead_Source", "Owner", "Created_Time"]) },
     ],
@@ -198,6 +226,8 @@ export function buildSampleData(now: Date): {
       Course: pick(COURSES),
       Call_Requested: random() < 0.45,
       Enquiry: "Sample enquiry text for layout preview.",
+      // Recent enquiries carry the form's answers; one in nine has served, whatever its Lead Source says.
+      Optional_Supporting_Statment: days < 45 ? statement(i % 9 === 0) : null,
       Lead_Status: null,
       Owner: user(owner),
       Created_Time: daysAgo(days),
@@ -332,7 +362,15 @@ export function buildSampleData(now: Date): {
     }
   }
 
-  return { fields, layouts: [infoRequest, admissions], records, tasks, availability, previewViewers: PREVIEW_VIEWERS };
+  return {
+    fields,
+    layouts: [infoRequest, admissions],
+    records,
+    tasks,
+    availability,
+    views: SAMPLE_VIEWS,
+    previewViewers: PREVIEW_VIEWERS,
+  };
 }
 
 /**

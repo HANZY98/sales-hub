@@ -11,7 +11,8 @@ import type { HubConfig } from "../config/hub";
 import { WEEKDAYS } from "./calendar";
 import { loadConversionDates, sampleConversionDates, type ConversionDateMeta } from "./conversion-dates";
 import { buildSampleData } from "./demo";
-import type { HubData, Viewer, ZohoField, ZohoLayout, ZohoRecord } from "./types";
+import type { HubData, Viewer, ZohoCustomView, ZohoField, ZohoLayout, ZohoRecord } from "./types";
+import { viewName } from "./views";
 
 const SDK_URL = "https://live.zwidgets.com/js-sdk/1.5/ZohoEmbededAppSDK.min.js";
 const PER_PAGE = 200;
@@ -44,6 +45,8 @@ interface ZohoSdk {
     META: {
       getFields(request: { Entity: string }): Promise<{ fields?: ZohoField[] }>;
       getLayouts(request: { Entity: string }): Promise<{ layouts?: ZohoLayout[] }>;
+      /** Every saved filter on the module, or with an Id, that one filter and its rule. */
+      getCustomViews(request: { Entity: string; Id?: string }): Promise<unknown>;
     };
     CONFIG: { getCurrentUser(): Promise<{ users?: ZohoUser[] }> };
     API: {
@@ -257,6 +260,78 @@ export function toViewer(user: ZohoUser | null | undefined): Viewer | null {
   };
 }
 
+/** The saved filters in a reply from Zoho, whichever way it is wrapped. */
+export function customViewsIn(response: unknown): ZohoCustomView[] {
+  let body = response;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return [];
+    }
+  }
+  if (Array.isArray(body)) return body as ZohoCustomView[];
+  if (!body || typeof body !== "object") return [];
+  const views = (body as { custom_views?: unknown }).custom_views;
+  if (Array.isArray(views)) return views as ZohoCustomView[];
+  return views && typeof views === "object" ? [views as ZohoCustomView] : [];
+}
+
+function nameKey(value: unknown): string {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+/**
+ * Reads the saved filters that the hub settings list as lead sources, each
+ * with its rule. A filter the signed-in user can't see is simply not returned.
+ * Never fails: the lead figures still work without it, and the Setup check
+ * says what happened.
+ */
+export async function loadSourceViews(
+  getCustomViews: (request: { Entity: string; Id?: string }) => Promise<unknown>,
+  module: string,
+  wanted: string[],
+  timeoutMs = 10000,
+): Promise<Pick<HubData, "views" | "viewNames" | "viewsError">> {
+  const keys = wanted.map(nameKey).filter(Boolean);
+  if (keys.length === 0) return { views: [], viewNames: [], viewsError: null };
+  // The leads must not wait for ever on this, so each request is given a time limit.
+  const ask = (request: { Entity: string; Id?: string }) =>
+    new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Zoho did not answer within ${timeoutMs / 1000} seconds`)), timeoutMs);
+      Promise.resolve()
+        .then(() => getCustomViews(request))
+        .then(resolve, reject)
+        .finally(() => clearTimeout(timer));
+    });
+  let all: ZohoCustomView[];
+  try {
+    all = customViewsIn(await ask({ Entity: module }));
+  } catch (error) {
+    return { views: [], viewNames: [], viewsError: describeError(error) };
+  }
+  const viewNames = all.map(viewName).filter(Boolean);
+  const listed = all.filter((view) => keys.includes(nameKey(viewName(view))) || keys.includes(nameKey(view.name)));
+
+  let viewsError: string | null = null;
+  const views = await Promise.all(
+    listed.map(async (view) => {
+      if (view.id == null) return view;
+      // The list gives names; the rule comes with the filter asked for on its own.
+      try {
+        const detail = customViewsIn(await ask({ Entity: module, Id: String(view.id) }))[0];
+        return detail?.criteria ? { ...view, ...detail } : view;
+      } catch (error) {
+        viewsError ??= describeError(error);
+        return view;
+      }
+    }),
+  );
+  return { views, viewNames, viewsError };
+}
+
 export async function loadHubData(config: HubConfig): Promise<HubData> {
   if (isPreview()) {
     const sample = buildSampleData(new Date());
@@ -274,6 +349,8 @@ export async function loadHubData(config: HubConfig): Promise<HubData> {
       },
       availabilityTruncated: false,
       availabilityError: null,
+      viewNames: sample.views.map(viewName),
+      viewsError: null,
       viewer: null,
       truncated: false,
       loadError: null,
@@ -290,10 +367,11 @@ export async function loadHubData(config: HubConfig): Promise<HubData> {
       config.maxPages,
     );
 
-  const [fields, layouts, user, loaded, tasks, availability] = await Promise.all([
+  const [fields, layouts, user, sourceViews, loaded, tasks, availability] = await Promise.all([
     optional(sdk.CRM.META.getFields({ Entity: config.module })),
     optional(sdk.CRM.META.getLayouts({ Entity: config.module })),
     optional(sdk.CRM.CONFIG.getCurrentUser()),
+    loadSourceViews((request) => sdk.CRM.META.getCustomViews(request), config.module, config.sourceViews),
     allRecords(config.module),
     // Lead figures still work if tasks can't be read, so a failure here is reported rather than fatal.
     allRecords(config.tasks.module).catch((error: unknown) => ({
@@ -345,6 +423,7 @@ export async function loadHubData(config: HubConfig): Promise<HubData> {
     layouts: layouts?.layouts ?? [],
     records: loaded.records,
     tasks: tasks.records,
+    ...sourceViews,
     conversionDates,
     conversionDateMeta,
     availability: availability.records,
