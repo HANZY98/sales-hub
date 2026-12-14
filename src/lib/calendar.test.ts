@@ -35,7 +35,7 @@ function lead(values: Partial<Lead> & { raw: ZohoRecord }): Lead {
     creditIds: values.creditIds ?? ["U0"],
     course: values.course ?? "",
     created: values.created ?? new Date("2026-12-01T10:00:00"),
-    conversionDate: values.conversionDate ?? null,
+    courseStart: values.courseStart ?? null,
     layoutName: values.layoutName ?? "Sales-Admissions",
     result: values.result ?? "open",
     applicant: values.applicant ?? null,

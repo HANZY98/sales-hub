@@ -90,8 +90,8 @@ function LeadDrawer({ lead, data, onClose }: { lead: Lead | null; data: HubData;
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
               <ResultBadge result={lead.result} />
               <span className="text-mute">Received {fmtDate(lead.created)}</span>
-              {lead.conversionDate ? (
-                <span className="text-mute">· Converted {fmtDate(lead.conversionDate)}</span>
+              {lead.courseStart ? (
+                <span className="text-mute">· Course started {fmtDate(lead.courseStart)}</span>
               ) : null}
             </div>
             {lead.applicant ? (
@@ -111,12 +111,6 @@ function LeadDrawer({ lead, data, onClose }: { lead: Lead | null; data: HubData;
                   <>
                     {lead.result === "converted" ? "Their application" : "This person's application"} is at{" "}
                     <strong className="font-semibold">{lead.applicant.state}</strong>
-                    {lead.conversionDate ? (
-                      <>
-                        . First moved into Preparing Enrolment Contract on{" "}
-                        <strong className="font-semibold">{fmtDate(lead.conversionDate)}</strong>
-                      </>
-                    ) : null}
                     {lead.result === "duplicate" ? ". The conversion is credited to their first enquiry." : "."}
                   </>
                 )}

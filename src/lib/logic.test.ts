@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { HUB_CONFIG, type HubConfig } from "../config/hub";
 import { buildChecks } from "./checks";
-import { prepareEnrolmentTime, sampleConversionDates } from "./conversion-dates";
 import { buildSampleData } from "./demo";
 import { rangeFor } from "./format";
 import { hashEmail, hashName, hashPhone } from "./historic";
@@ -60,12 +59,7 @@ const applicant = (values: Record<string, unknown>) => lead("Admissions NEW", va
 const EVERY_SOURCE: HubConfig = { ...HUB_CONFIG, shownSources: [] };
 
 function model(records: ZohoRecord[], config: HubConfig = EVERY_SOURCE) {
-  return buildModel({
-    config,
-    fields: FIELDS,
-    records,
-    conversionDates: sampleConversionDates(records, config),
-  });
+  return buildModel({ config, fields: FIELDS, records });
 }
 
 describe("conversion rule", () => {
@@ -423,103 +417,51 @@ describe("report figures", () => {
     expect(sourceOptions(built, { from: null, to: null }, ann.id).map((option) => option.key)).toEqual(["ELCAS"]);
   });
 
-  it("counts a conversion in the source and team rows in the period it happened, as the headline does", () => {
-    // Two November enquiries, one of which converts in December, and one December enquiry still open.
+  it("counts a conversion against the lead it came from, so every figure for a period adds up", () => {
+    // Two November enquiries, one of which has converted, a repeat of it, and one December enquiry still open.
     const built = buildModel({
       config: EVERY_SOURCE,
       fields: FIELDS,
       records: [
         infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-05T09:00:00Z" }),
+        infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-09T09:00:00Z" }),
         infoRequest({ Email: "b@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-06T09:00:00Z" }),
         infoRequest({ Email: "c@example.com", Lead_Source: "Level 3", Owner: { id: "U2", name: "Bob" }, Created_Time: "2026-12-03T09:00:00Z" }),
-        applicant({ id: "app-a", Email: "a@example.com", Lead_Status: "Totara Setting Up", Created_Time: "2026-11-20T09:00:00Z" }),
+        // The application was last edited in December. That does not move the conversion to December.
+        applicant({
+          Email: "a@example.com",
+          Lead_Status: "Totara Setting Up",
+          Created_Time: "2026-11-20T09:00:00Z",
+          Modified_Time: "2026-12-14T10:00:00Z",
+        }),
       ],
-      conversionDates: { "app-a": "2026-12-02T10:00:00Z" },
     });
     const november = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
     const december = { from: new Date("2026-12-01T00:00:00Z"), to: new Date("2027-01-01T00:00:00Z") };
 
-    // November: the enquiries were received but nothing had converted yet.
-    expect(summarise(built, november)).toMatchObject({ total: 2, conversions: 0 });
-    expect(summarise(built, november).bySource).toEqual([{ key: "ELCAS", leads: 2, conversions: 0, rate: 0 }]);
+    // November's leads: three received, one of them converted, one a repeat, one still open.
+    const summary = summarise(built, november);
+    expect(summary).toMatchObject({ total: 3, conversions: 1, duplicates: 1, open: 1, rate: 1 / 3 });
+    expect(summary.conversions + summary.duplicates + summary.open).toBe(summary.total);
+    expect(summary.bySource).toEqual([{ key: "ELCAS", leads: 3, conversions: 1, rate: 1 / 3 }]);
+    expect(summary.byOwner.map((row) => [row.key, row.leads, row.conversions])).toEqual([["Ann", 3, 1]]);
 
-    // December: the conversion shows against ELCAS and Ann although neither had a new lead.
-    const summary = summarise(built, december);
-    expect(summary).toMatchObject({ total: 1, conversions: 1 });
-    expect(summary.bySource).toEqual([
-      { key: "ELCAS", leads: 0, conversions: 1, rate: 0 },
-      { key: "Level 3", leads: 1, conversions: 0, rate: 0 },
+    // December's lead has not converted, so December shows no conversion and no row has more conversions than leads.
+    const later = summarise(built, december);
+    expect(later).toMatchObject({ total: 1, conversions: 0, open: 1, rate: 0 });
+    expect(later.bySource).toEqual([{ key: "Level 3", leads: 1, conversions: 0, rate: 0 }]);
+    expect(sourceTable(later.bySource, sourceOptions(built, december))).toEqual([
+      { key: "Level 3", leads: 1, conversions: 0, rate: 0, latest: new Date("2026-12-03T09:00:00Z") },
+      { key: "ELCAS", leads: 0, conversions: 0, rate: 0, latest: new Date("2026-11-09T09:00:00Z") },
     ]);
-    expect(summary.byOwner.map((row) => [row.key, row.leads, row.conversions])).toEqual([
-      ["Ann", 0, 1],
-      ["Bob", 1, 0],
-    ]);
-    // The rows add up to the headline, and picking a source shows the same figures as its row.
-    expect(summary.bySource.reduce((sum, row) => sum + row.conversions, 0)).toBe(summary.conversions);
-    expect(summarise(built, december, null, "ELCAS")).toMatchObject({ total: 0, conversions: 1 });
-    expect(sourceTable(summary.bySource, sourceOptions(built, december))[0]).toMatchObject({
-      key: "ELCAS",
-      leads: 0,
-      conversions: 1,
-      latest: new Date("2026-11-06T09:00:00Z"),
-    });
-  });
 
-  it("dates a conversion on first Preparing Enrolment Contract, not the enquiry Created Time", () => {
-    const enquiry = infoRequest({ Email: "jo@example.com", Created_Time: "2026-09-01T09:00:00Z" });
-    const app = applicant({
-      id: "app-1",
-      Email: "jo@example.com",
-      Lead_Status: "Totara Setting Up",
-      Created_Time: "2026-10-01T09:00:00Z",
-      Modified_Time: "2026-12-01T12:00:00Z",
-    });
-    const built = buildModel({
-      config: HUB_CONFIG,
-      fields: FIELDS,
-      records: [enquiry, app],
-      conversionDates: { "app-1": "2026-12-01T12:51:00Z" },
-    });
-    expect(built.leads[0].conversionDate?.toISOString()).toBe("2026-12-01T12:51:00.000Z");
-    const november = summarise(built, {
-      from: new Date("2026-11-01T00:00:00Z"),
-      to: new Date("2026-12-01T00:00:00Z"),
-    });
-    const december = summarise(built, {
-      from: new Date("2026-12-01T00:00:00Z"),
-      to: new Date("2027-01-01T00:00:00Z"),
-    });
-    expect(november).toMatchObject({ total: 0, conversions: 0 });
-    expect(december).toMatchObject({ total: 0, conversions: 1 });
-  });
-
-  it("reads the Preparing Enrolment Contract time from a Zoho timeline entry", () => {
-    const when = prepareEnrolmentTime(
-      {
-        __timeline: [
-          {
-            audited_time: "2026-12-01T12:51:00+00:00",
-            field_history: [
-              {
-                api_name: "Application_Status",
-                _value: { old: "Waiting On Applicant To Pay", new: "Preparing Enrolment Contract" },
-              },
-            ],
-          },
-          {
-            audited_time: "2026-12-02T10:00:00+00:00",
-            field_history: [
-              {
-                api_name: "Application_Status",
-                _value: { old: "Preparing Enrolment Contract", new: "Pending Applicant To Sign" },
-              },
-            ],
-          },
-        ],
-      },
-      HUB_CONFIG,
-    );
-    expect(when).toBe("2026-12-01T12:51:00+00:00");
+    // Picking a source shows the same figures as its row, and the rows add up to the headline.
+    expect(summarise(built, november, null, "ELCAS")).toMatchObject({ total: 3, conversions: 1 });
+    for (const period of [november, december, { from: null, to: null }]) {
+      const all = summarise(built, period);
+      expect(all.bySource.reduce((sum, row) => sum + row.conversions, 0)).toBe(all.conversions);
+      expect(all.bySource.every((row) => row.conversions <= row.leads)).toBe(true);
+    }
   });
 
   it("counts a historic student as a conversion by email, phone or name, and uses their course", () => {
@@ -565,7 +507,7 @@ describe("report figures", () => {
       "hist.name@example.com:converted:HTQ HNC ACE:historic",
       "hist.phone@example.com:converted:L3 FDE:historic",
     ]);
-    expect(built.leads.find((lead) => lead.email.startsWith("hist.email"))?.conversionDate?.toISOString().startsWith("2025-01-15")).toBe(
+    expect(built.leads.find((lead) => lead.email.startsWith("hist.email"))?.courseStart?.toISOString().startsWith("2025-01-15")).toBe(
       true,
     );
     expect(built.diagnostics.totals).toMatchObject({ historicStudents: 3, historicConversions: 3, historicUnmatched: 0, conversions: 3 });
@@ -626,36 +568,15 @@ describe("report figures", () => {
     expect(built.diagnostics.groups.map((group) => group.source).sort()).toContain("Info Request");
   });
 
-  it("counts leads by Created Time and conversions by Preparing Enrolment date", () => {
+  it("counts leads by Created Time, and conversions among the leads received in the period", () => {
     const november = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
-    const built = buildModel({
-      config: HUB_CONFIG,
-      fields: FIELDS,
-      records: [
-        ...records.filter((record) => (record.Layout as { name?: string }).name === "Sales-Admissions"),
-        applicant({
-          id: "conv-a",
-          Email: "a@example.com",
-          Course: "HNC",
-          Lead_Status: "Totara Setting Up",
-        }),
-        applicant({
-          id: "conv-d",
-          Email: "d@example.com",
-          Course: "HND",
-          Lead_Status: "Pending Applicant To Sign",
-        }),
-      ],
-      // a converted in November; d converted in September (same month as their enquiry).
-      conversionDates: {
-        "conv-a": "2026-11-15T12:00:00Z",
-        "conv-d": "2026-09-15T12:00:00Z",
-      },
-    });
-    const summary = summarise(built, november);
-    expect(summary.total).toBe(3);
-    expect(summary.conversions).toBe(1);
-    expect(summary.open).toBe(2);
+    const september = { from: new Date("2026-09-01T00:00:00Z"), to: new Date("2026-10-01T00:00:00Z") };
+    // a enquired in November and d in September. Both have converted.
+    const built = model(records, HUB_CONFIG);
+    expect(summarise(built, november)).toMatchObject({ total: 3, conversions: 1, open: 2 });
+    expect(summarise(built, november).byCourse).toEqual([{ key: "HNC", conversions: 1 }]);
+    expect(summarise(built, september)).toMatchObject({ total: 1, conversions: 1, open: 0, rate: 1 });
+    expect(summarise(built, september).byCourse).toEqual([{ key: "HND", conversions: 1 }]);
   });
 
   it("starts Day, Week, Month and Year at the beginning of the current period", () => {
@@ -957,18 +878,9 @@ describe("tasks", () => {
 describe("sample data and setup check", () => {
   const now = new Date("2026-12-02T12:00:00Z");
   const sample = buildSampleData(now);
-  const conversionDates = sampleConversionDates(sample.records, HUB_CONFIG);
   const data: HubData = {
     preview: true,
     ...sample,
-    conversionDates,
-    conversionDateMeta: {
-      requested: Object.keys(conversionDates).length,
-      fromTimeline: Object.keys(conversionDates).length,
-      fromModified: 0,
-      missing: 0,
-      error: null,
-    },
     availabilityTruncated: false,
     availabilityError: null,
     viewNames: sample.views.map((view) => String(view.name)),
@@ -985,7 +897,6 @@ describe("sample data and setup check", () => {
     fields: sample.fields,
     records: sample.records,
     views: sample.views,
-    conversionDates,
   });
   const [director, adviser] = sample.previewViewers;
 

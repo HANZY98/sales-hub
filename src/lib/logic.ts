@@ -35,11 +35,8 @@ export interface Lead {
   creditIds: string[];
   course: string;
   created: Date | null;
-  /**
-   * When they first moved into Preparing Enrolment Contract (the conversion
-   * date). Null when not converted, or when that date could not be read.
-   */
-  conversionDate: Date | null;
+  /** Course start date, for a lead matched to a student on the historic list. Otherwise null. */
+  courseStart: Date | null;
   layoutName: string;
   result: LeadResult;
   /**
@@ -94,8 +91,6 @@ export interface Diagnostics {
     historicConversions: number;
     /** Historic students that matched no open sales lead. */
     historicUnmatched: number;
-    /** Converted people whose Preparing Enrolment date could not be read. */
-    conversionsWithoutDate: number;
   };
 }
 
@@ -484,17 +479,10 @@ export function buildModel(input: {
    * in the settings is reported under the filter's name, not its Lead Source.
    */
   views?: ZohoCustomView[];
-  /**
-   * Applicant record id → first date they entered Preparing Enrolment Contract.
-   * Built from Zoho's timeline (or sample data in the preview).
-   */
-  conversionDates?: Record<string, string | Date | null | undefined>;
 }): HubModel {
   const { config, fields, records } = input;
   const historic = input.historic ?? [];
-  const conversionDates = input.conversionDates ?? {};
   const names = config.fields;
-  const dateOf = (applicantId: string): Date | null => toDate(conversionDates[applicantId] ?? null);
 
   const callTakerField = names.callTaker
     ? (findField(fields, names.callTaker) ?? { api_name: names.callTaker })
@@ -586,7 +574,7 @@ export function buildModel(input: {
         creditIds: [],
         course,
         created: toDate(record.Created_Time),
-        conversionDate: null,
+        courseStart: null,
         layoutName,
         result: "open",
         applicant: null,
@@ -635,12 +623,10 @@ export function buildModel(input: {
     const applicant = convertedByEmail.get(email);
     if (!applicant) continue;
     group.sort(byCreated);
-    const convertedOn = dateOf(applicant.id) ?? applicant.modified ?? applicant.created;
     group.forEach((lead, index) => {
       lead.result = index === 0 ? "converted" : "duplicate";
       lead.applicant = { id: applicant.id, state: applicant.state, via: "blueprint" };
       if (index === 0 && applicant.course) lead.course = applicant.course;
-      if (index === 0) lead.conversionDate = convertedOn;
     });
     conversions++;
   }
@@ -665,7 +651,7 @@ export function buildModel(input: {
       creditIds: [],
       course: applicant.course,
       created: applicant.created,
-      conversionDate: dateOf(applicant.id) ?? applicant.modified ?? applicant.created,
+      courseStart: null,
       layoutName: applicant.layoutName,
       result: "converted",
       applicant: { id: applicant.id, state: applicant.state, via: "blueprint" },
@@ -742,16 +728,12 @@ export function buildModel(input: {
         via: "historic",
       };
       if (index === 0 && student.course) lead.course = student.course;
-      // Historic list has no Blueprint timeline; Start Date stands in as the conversion date.
-      if (index === 0) lead.conversionDate = toDate(student.startDate) ?? lead.conversionDate;
+      if (index === 0) lead.courseStart = toDate(student.startDate);
     });
     historicConversions++;
     conversions++;
   }
   const historicUnmatched = historic.length - historicGroups.size;
-  const conversionsWithoutDate = salesLeads.filter(
-    (lead) => lead.result === "converted" && !lead.conversionDate,
-  ).length;
 
   const picklistStates = pickValues(stateField);
   const picklistNorm = picklistStates.map(norm);
@@ -852,7 +834,6 @@ export function buildModel(input: {
         historicStudents: historic.length,
         historicConversions,
         historicUnmatched,
-        conversionsWithoutDate,
       },
     },
   };
@@ -866,39 +847,28 @@ export function inRange(date: Date | null, range: DateRange): boolean {
   return true;
 }
 
-/** Best conversion rate first, then most conversions, then most leads, then name. */
+/** Best conversion rate first, then most leads, then name. */
 function ranked<T extends GroupStat>(groups: Iterable<T>): T[] {
   return [...groups]
     .map((group) => ({ ...group, rate: group.leads ? group.conversions / group.leads : 0 }))
-    .sort(
-      (a, b) =>
-        b.rate - a.rate || b.conversions - a.conversions || b.leads - a.leads || a.key.localeCompare(b.key),
-    );
+    .sort((a, b) => b.rate - a.rate || b.leads - a.leads || a.key.localeCompare(b.key));
 }
 
 /**
- * Figures for each group, worked out the way the headline figures are: leads
- * are the ones received in the period, conversions are the ones dated in the
- * period, whenever that enquiry was received. So the conversions in the rows
- * add up to the headline, and a group can have conversions with no leads.
+ * Figures for each group of the given leads: how many there are and how many
+ * of them have converted. Worked out as the headline figures are, so the rows
+ * add up to them.
  */
-function groupStats(leads: Lead[], converted: Lead[], keyOf: (lead: Lead) => string): GroupStat[] {
+function groupStats(leads: Lead[], keyOf: (lead: Lead) => string): GroupStat[] {
   const groups = new Map<string, GroupStat>();
-  const groupOf = (lead: Lead) => {
+  for (const lead of leads) {
     const key = keyOf(lead).trim();
     // Leave blank and "Not set" out of the ranking; they still count in the totals.
-    if (!key || norm(key) === "notset") return null;
+    if (!key || norm(key) === "notset") continue;
     const group = groups.get(key) ?? { key, leads: 0, conversions: 0, rate: 0 };
+    group.leads++;
+    if (lead.result === "converted") group.conversions++;
     groups.set(key, group);
-    return group;
-  };
-  for (const lead of leads) {
-    const group = groupOf(lead);
-    if (group) group.leads++;
-  }
-  for (const lead of converted) {
-    const group = groupOf(lead);
-    if (group) group.conversions++;
   }
   return ranked(groups.values());
 }
@@ -914,20 +884,19 @@ function courseLabel(course: string): string | null {
 /**
  * Each person's figures, grouped by Zoho user id so two people with the same
  * name stay separate. A lead owned by one person with the call taken by
- * another counts for both. Leads are the ones received in the period and
- * conversions the ones dated in the period, as in the headline figures.
+ * another counts for both.
  */
-function teamStats(leads: Lead[], converted: Lead[], people: Person[]): OwnerStat[] {
+function teamStats(leads: Lead[], people: Person[]): OwnerStat[] {
   const names = new Map(people.map((person) => [person.id, person.name]));
   const groups = new Map<string, OwnerStat>();
-  const groupsOf = (lead: Lead) =>
-    (lead.creditIds.length > 0 ? lead.creditIds : [""]).map((id) => {
+  for (const lead of leads) {
+    for (const id of lead.creditIds.length > 0 ? lead.creditIds : [""]) {
       const group = groups.get(id) ?? { id, key: names.get(id) || "Not set", leads: 0, conversions: 0, rate: 0 };
+      group.leads++;
+      if (lead.result === "converted") group.conversions++;
       groups.set(id, group);
-      return group;
-    });
-  for (const lead of leads) for (const group of groupsOf(lead)) group.leads++;
-  for (const lead of converted) for (const group of groupsOf(lead)) group.conversions++;
+    }
+  }
   return ranked(groups.values());
 }
 
@@ -943,18 +912,19 @@ export function sourceBreakdown(
   personId: string | null,
   group: string,
 ): GroupStat[] {
-  const scoped = model.leads.filter(
-    (lead) => (personId == null || lead.creditIds.includes(personId)) && lead.sourceGroup === group,
+  const leads = model.leads.filter(
+    (lead) =>
+      (personId == null || lead.creditIds.includes(personId)) &&
+      lead.sourceGroup === group &&
+      inRange(lead.created, range),
   );
   const own = (lead: Lead) => {
     const plain = norm(lead.source);
     return plain === "" || plain === "notset" || plain === "none" ? "No source set" : lead.source.trim();
   };
-  return groupStats(
-    scoped.filter((lead) => inRange(lead.created, range)),
-    scoped.filter((lead) => lead.result === "converted" && inRange(lead.conversionDate, range)),
-    own,
-  ).sort((a, b) => b.leads - a.leads || b.conversions - a.conversions || a.key.localeCompare(b.key));
+  return groupStats(leads, own).sort(
+    (a, b) => b.leads - a.leads || b.conversions - a.conversions || a.key.localeCompare(b.key),
+  );
 }
 
 /** A lead source that can be picked to show its leads on their own. */
@@ -1029,10 +999,12 @@ export function sourceTable(
 }
 
 /**
- * Report figures for the chosen period. Leads received follow Created_Time.
- * Conversions follow the date the person first entered Preparing Enrolment
- * Contract. With a personId, only that person's leads are included. With a
- * source, only leads from that lead source ("" means no source set).
+ * Report figures for the chosen period: the leads received in it (by
+ * Created_Time) and how many of those leads have converted, whenever that
+ * happened. So leads = conversions + repeat enquiries + still open, and no
+ * figure depends on knowing the date of a conversion. With a personId, only
+ * that person's leads are included. With a source, only leads in that row of
+ * the Lead sources table.
  */
 export function summarise(
   model: HubModel,
@@ -1045,12 +1017,10 @@ export function summarise(
       (personId == null || lead.creditIds.includes(personId)) && (source == null || sourceKeyOf(lead) === source),
   );
   const leads = scoped.filter((lead) => inRange(lead.created, range));
-  const convertedInPeriod = scoped.filter(
-    (lead) => lead.result === "converted" && inRange(lead.conversionDate, range),
-  );
+  const converted = leads.filter((lead) => lead.result === "converted");
 
   const courses = new Map<string, number>();
-  for (const lead of convertedInPeriod) {
+  for (const lead of converted) {
     const key = courseLabel(lead.course);
     if (!key) continue;
     courses.set(key, (courses.get(key) ?? 0) + 1);
@@ -1059,12 +1029,12 @@ export function summarise(
   return {
     leads,
     total: leads.length,
-    conversions: convertedInPeriod.length,
+    conversions: converted.length,
     duplicates: leads.filter((lead) => lead.result === "duplicate").length,
     open: leads.filter((lead) => lead.result === "open").length,
-    rate: leads.length ? convertedInPeriod.length / leads.length : 0,
-    bySource: groupStats(leads, convertedInPeriod, (lead) => lead.sourceGroup),
-    byOwner: teamStats(leads, convertedInPeriod, model.people),
+    rate: leads.length ? converted.length / leads.length : 0,
+    bySource: groupStats(leads, (lead) => lead.sourceGroup),
+    byOwner: teamStats(leads, model.people),
     byCourse: [...courses.entries()]
       .map(([key, count]) => ({ key, conversions: count }))
       .sort((a, b) => b.conversions - a.conversions || a.key.localeCompare(b.key)),

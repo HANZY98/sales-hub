@@ -9,7 +9,6 @@
  */
 import type { HubConfig } from "../config/hub";
 import { WEEKDAYS } from "./calendar";
-import { loadConversionDates, sampleConversionDates, type ConversionDateMeta } from "./conversion-dates";
 import { buildSampleData } from "./demo";
 import type { HubData, Viewer, ZohoCustomView, ZohoField, ZohoLayout, ZohoRecord } from "./types";
 import { viewName } from "./views";
@@ -55,20 +54,9 @@ interface ZohoSdk {
       insertRecord(request: { Entity: string; APIData: Record<string, unknown> | Record<string, unknown>[] }): Promise<unknown>;
       deleteRecord(request: { Entity: string; RecordID: string }): Promise<unknown>;
     };
-    HTTP: {
-      get(request: { url: string; params?: Record<string, string>; headers?: Record<string, string> }): Promise<unknown>;
-    };
     UI: { Record: { open(request: { Entity: string; RecordID: string }): Promise<unknown> } };
   };
 }
-
-const EMPTY_CONVERSION_META: ConversionDateMeta = {
-  requested: 0,
-  fromTimeline: 0,
-  fromModified: 0,
-  missing: 0,
-  error: null,
-};
 
 declare global {
   interface Window {
@@ -335,18 +323,9 @@ export async function loadSourceViews(
 export async function loadHubData(config: HubConfig): Promise<HubData> {
   if (isPreview()) {
     const sample = buildSampleData(new Date());
-    const conversionDates = sampleConversionDates(sample.records, config, sample.fields);
     return {
       preview: true,
       ...sample,
-      conversionDates,
-      conversionDateMeta: {
-        requested: Object.keys(conversionDates).length,
-        fromTimeline: Object.keys(conversionDates).length,
-        fromModified: 0,
-        missing: 0,
-        error: null,
-      },
       availabilityTruncated: false,
       availabilityError: null,
       viewNames: sample.views.map(viewName),
@@ -386,37 +365,6 @@ export async function loadHubData(config: HubConfig): Promise<HubData> {
     })),
   ]);
 
-  // Conversion date = first timeline move into Preparing Enrolment Contract.
-  let conversionDates: Record<string, string> = {};
-  let conversionDateMeta: ConversionDateMeta = EMPTY_CONVERSION_META;
-  try {
-    const fieldList = fields?.fields ?? [];
-    const loadedDates = await loadConversionDates(
-      (request) => sdk.CRM.HTTP.get(request),
-      config.module,
-      loaded.records,
-      config,
-      fieldList,
-    );
-    conversionDates = loadedDates.dates;
-    conversionDateMeta = {
-      requested: loadedDates.requested,
-      fromTimeline: loadedDates.fromTimeline,
-      fromModified: loadedDates.fromModified,
-      missing: loadedDates.missing,
-      error: loadedDates.error,
-    };
-  } catch (error) {
-    conversionDates = sampleConversionDates(loaded.records, config, fields?.fields ?? []);
-    conversionDateMeta = {
-      requested: Object.keys(conversionDates).length,
-      fromTimeline: 0,
-      fromModified: Object.keys(conversionDates).length,
-      missing: 0,
-      error: describeError(error),
-    };
-  }
-
   return {
     preview: false,
     fields: fields?.fields ?? [],
@@ -424,8 +372,6 @@ export async function loadHubData(config: HubConfig): Promise<HubData> {
     records: loaded.records,
     tasks: tasks.records,
     ...sourceViews,
-    conversionDates,
-    conversionDateMeta,
     availability: availability.records,
     availabilityTruncated: availability.truncated,
     availabilityError: availability.error,

@@ -72,19 +72,6 @@ export interface HubData {
   viewNames: string[];
   /** Why the saved filters could not be read, when they could not. */
   viewsError: string | null;
-  /**
-   * Applicant id → first date they entered Preparing Enrolment Contract,
-   * read from each applicant's Zoho timeline.
-   */
-  conversionDates: Record<string, string>;
-  /** How the conversion dates were obtained. */
-  conversionDateMeta: {
-    requested: number;
-    fromTimeline: number;
-    fromModified: number;
-    missing: number;
-    error: string | null;
-  };
   /** Weekly call-availability rows from the Call Availability module. */
   availability: ZohoRecord[];
   /** True when not every availability row could be loaded. */

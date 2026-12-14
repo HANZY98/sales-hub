@@ -99,7 +99,6 @@ function Ready({
         viewer,
         historic,
         views: data.views,
-        conversionDates: data.conversionDates,
       }),
     [data, viewer, historic],
   );

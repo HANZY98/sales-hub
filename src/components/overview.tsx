@@ -127,7 +127,7 @@ export function Overview({
       {!courseFieldFound ? (
         <EmptyNote>No course field was found in the CRM.</EmptyNote>
       ) : summary.byCourse.length === 0 ? (
-        <EmptyNote>No conversions in this period.</EmptyNote>
+        <EmptyNote>None of the leads received in this period have converted yet.</EmptyNote>
       ) : (
         <ul className="divide-y divide-line">
           {summary.byCourse.map((course) => (
@@ -197,38 +197,34 @@ export function Overview({
         <Kpi
           label="Conversions"
           value={num(summary.conversions)}
-          note="First moved into Preparing Enrolment Contract in this period"
+          note="Of the leads received in this period"
           tone="text-good"
           info={
             <>
               <span className="block">
-                Each person counts once, in the period they first moved into Preparing Enrolment Contract on the Admissions
-                Blueprint. The date of their enquiry does not matter. Students matched from the historic list count on
-                their course start date.
+                Leads received in this period that have converted: the person has reached Preparing Enrolment Contract or
+                beyond on the Admissions Blueprint, or is on the historic student list. Each person counts once, against
+                their first enquiry.
               </span>
               <span className="block">
-                <strong className="font-semibold text-navy">Example:</strong> Jo enquired on 20 September and moved into
-                Preparing Enrolment Contract on 12 November. Jo is one conversion in November, not September.
+                <strong className="font-semibold text-navy">Example:</strong> Jo enquired on 20 September and reached
+                Preparing Enrolment Contract in November. Jo is one conversion among September&apos;s leads.
               </span>
+              <span className="block">A recent period&apos;s figure grows as more of its leads convert.</span>
             </>
           }
         />
         <Kpi
           label="Conversion rate"
           value={pct(summary.rate, summary.total)}
-          note="Period conversions ÷ leads received"
+          note="Conversions ÷ leads received"
           tone="text-brand-strong"
           info={
             <>
+              <span className="block">The share of the leads received in this period that have converted.</span>
               <span className="block">
-                Conversions in this period divided by leads received in this period.
-              </span>
-              <span className="block">
-                <strong className="font-semibold text-navy">Example:</strong> 100 leads received and 20 conversions in the
-                month is 20 ÷ 100 = 20.0%.
-              </span>
-              <span className="block">
-                A conversion can come from an enquiry received in an earlier period, so the rate can be over 100%.
+                <strong className="font-semibold text-navy">Example:</strong> 100 leads received in the month, 20 of them
+                converted, is 20 ÷ 100 = 20.0%.
               </span>
             </>
           }
@@ -298,11 +294,12 @@ export function Overview({
       )}
 
       <p className="text-xs text-mute">
-        Leads received follow the enquiry Created Time in the chosen period. Conversions follow the date the person first
-        moved into Preparing Enrolment Contract on the Admissions Blueprint (from Zoho&apos;s timeline), which is when the
-        sale happened. Lead sources{whole ? " and Team ranked" : ""} follow the same rule, so a row can show conversions
-        from enquiries received before this period. Historic students use their course start date. When both Blueprint and historic match, the Blueprint
-        wins. A converted applicant with no matching sales enquiry counts as one lead and one conversion. A lead counts for
+        Leads received follow the enquiry Created Time in the chosen period. Conversions are those same leads that have
+        converted, whenever that happened: the person has reached Preparing Enrolment Contract or beyond on the Admissions
+        Blueprint, or is on the historic student list. So leads received = conversions + repeat enquiries + still open,
+        and every row of Lead sources{whole ? " and Team ranked" : ""} is counted the same way. When both Blueprint and
+        historic match, the Blueprint wins. A converted applicant with no matching sales enquiry counts as one lead and
+        one conversion, on the date they applied. A lead counts for
         its owner and for the person selected to take the call
         {whole ? ", so one lead can count for two people in Team ranked; the overview totals count it once" : ""}. Task figures
         are as things stand now{source ? " and are not limited to the chosen lead source" : ""}.

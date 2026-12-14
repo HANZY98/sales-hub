@@ -419,38 +419,12 @@ export function buildChecks(
     });
   }
 
-  const dateMeta = data.conversionDateMeta;
-  if (data.preview) {
-    checks.push({
-      level: "info",
-      title: "Conversion dates use sample Modified Times",
-      detail:
-        "In Zoho the hub reads each converted applicant's timeline for the first move into Preparing Enrolment Contract.",
-    });
-  } else if (dateMeta.error && dateMeta.fromTimeline === 0) {
-    checks.push({
-      level: "warn",
-      title: "Conversion dates could not be read from the timeline",
-      detail: `Zoho returned: ${dateMeta.error}. Falling back to each applicant's last-modified time, which can be later than when they entered Preparing Enrolment Contract.`,
-    });
-  } else if (dateMeta.fromModified > 0 || dateMeta.missing > 0 || totals.conversionsWithoutDate > 0) {
-    checks.push({
-      level: "warn",
-      title: "Some conversion dates are approximate or missing",
-      detail: `Timeline dates for ${count(dateMeta.fromTimeline)} of ${count(dateMeta.requested)} converted applicants. ${count(
-        dateMeta.fromModified,
-      )} used last-modified instead, ${count(dateMeta.missing + totals.conversionsWithoutDate)} have no date.${
-        dateMeta.error ? ` (${dateMeta.error})` : ""
-      } Period conversion figures only count people with a date in range.`,
-    });
-  } else if (dateMeta.requested > 0) {
-    checks.push({
-      level: "ok",
-      title: `Conversion dates from the timeline (${count(dateMeta.fromTimeline)})`,
-      detail:
-        "Each conversion is dated when Application Status first moved to Preparing Enrolment Contract on that applicant's Zoho timeline.",
-    });
-  }
+  checks.push({
+    level: "info",
+    title: "Conversions are counted against the leads they came from",
+    detail:
+      "For any period the hub counts the leads received in it and how many of those leads have converted, whenever that happened. It does not date conversions: Zoho does not let this page read when an applicant's status changed, and the date a record was last edited is not reliable.",
+  });
 
   checks.push({
     level: "info",
