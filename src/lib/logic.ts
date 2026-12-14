@@ -866,23 +866,39 @@ export function inRange(date: Date | null, range: DateRange): boolean {
   return true;
 }
 
-/** Best conversion rate first, then most leads, then name. */
+/** Best conversion rate first, then most conversions, then most leads, then name. */
 function ranked<T extends GroupStat>(groups: Iterable<T>): T[] {
   return [...groups]
     .map((group) => ({ ...group, rate: group.leads ? group.conversions / group.leads : 0 }))
-    .sort((a, b) => b.rate - a.rate || b.leads - a.leads || a.key.localeCompare(b.key));
+    .sort(
+      (a, b) =>
+        b.rate - a.rate || b.conversions - a.conversions || b.leads - a.leads || a.key.localeCompare(b.key),
+    );
 }
 
-function groupStats(leads: Lead[], keyOf: (lead: Lead) => string): GroupStat[] {
+/**
+ * Figures for each group, worked out the way the headline figures are: leads
+ * are the ones received in the period, conversions are the ones dated in the
+ * period, whenever that enquiry was received. So the conversions in the rows
+ * add up to the headline, and a group can have conversions with no leads.
+ */
+function groupStats(leads: Lead[], converted: Lead[], keyOf: (lead: Lead) => string): GroupStat[] {
   const groups = new Map<string, GroupStat>();
-  for (const lead of leads) {
+  const groupOf = (lead: Lead) => {
     const key = keyOf(lead).trim();
     // Leave blank and "Not set" out of the ranking; they still count in the totals.
-    if (!key || norm(key) === "notset") continue;
+    if (!key || norm(key) === "notset") return null;
     const group = groups.get(key) ?? { key, leads: 0, conversions: 0, rate: 0 };
-    group.leads++;
-    if (lead.result === "converted") group.conversions++;
     groups.set(key, group);
+    return group;
+  };
+  for (const lead of leads) {
+    const group = groupOf(lead);
+    if (group) group.leads++;
+  }
+  for (const lead of converted) {
+    const group = groupOf(lead);
+    if (group) group.conversions++;
   }
   return ranked(groups.values());
 }
@@ -898,19 +914,20 @@ function courseLabel(course: string): string | null {
 /**
  * Each person's figures, grouped by Zoho user id so two people with the same
  * name stay separate. A lead owned by one person with the call taken by
- * another counts for both.
+ * another counts for both. Leads are the ones received in the period and
+ * conversions the ones dated in the period, as in the headline figures.
  */
-function teamStats(leads: Lead[], people: Person[]): OwnerStat[] {
+function teamStats(leads: Lead[], converted: Lead[], people: Person[]): OwnerStat[] {
   const names = new Map(people.map((person) => [person.id, person.name]));
   const groups = new Map<string, OwnerStat>();
-  for (const lead of leads) {
-    for (const id of lead.creditIds.length > 0 ? lead.creditIds : [""]) {
+  const groupsOf = (lead: Lead) =>
+    (lead.creditIds.length > 0 ? lead.creditIds : [""]).map((id) => {
       const group = groups.get(id) ?? { id, key: names.get(id) || "Not set", leads: 0, conversions: 0, rate: 0 };
-      group.leads++;
-      if (lead.result === "converted") group.conversions++;
       groups.set(id, group);
-    }
-  }
+      return group;
+    });
+  for (const lead of leads) for (const group of groupsOf(lead)) group.leads++;
+  for (const lead of converted) for (const group of groupsOf(lead)) group.conversions++;
   return ranked(groups.values());
 }
 
@@ -1020,8 +1037,8 @@ export function summarise(
     duplicates: leads.filter((lead) => lead.result === "duplicate").length,
     open: leads.filter((lead) => lead.result === "open").length,
     rate: leads.length ? convertedInPeriod.length / leads.length : 0,
-    bySource: groupStats(leads, (lead) => lead.sourceGroup),
-    byOwner: teamStats(leads, model.people),
+    bySource: groupStats(leads, convertedInPeriod, (lead) => lead.sourceGroup),
+    byOwner: teamStats(leads, convertedInPeriod, model.people),
     byCourse: [...courses.entries()]
       .map(([key, count]) => ({ key, conversions: count }))
       .sort((a, b) => b.conversions - a.conversions || a.key.localeCompare(b.key)),

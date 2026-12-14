@@ -278,8 +278,8 @@ describe("report figures", () => {
     infoRequest({ Email: "b@example.com", Lead_Source: "ELCAS", Owner: { name: "Ann" }, Created_Time: "2026-11-11T10:00:00Z" }),
     infoRequest({ Email: "c@example.com", Lead_Source: "Google", Owner: { name: "Bob" }, Created_Time: "2026-11-12T10:00:00Z" }),
     infoRequest({ Email: "d@example.com", Lead_Source: "Google", Owner: { name: "Bob" }, Created_Time: "2026-09-01T10:00:00Z" }),
-    applicant({ Email: "a@example.com", Course: "HNC", Lead_Status: "Totara Setting Up" }),
-    applicant({ Email: "d@example.com", Course: "HND", Lead_Status: "Pending Applicant To Sign" }),
+    applicant({ Email: "a@example.com", Course: "HNC", Lead_Status: "Totara Setting Up", Modified_Time: "2026-11-15T10:00:00Z" }),
+    applicant({ Email: "d@example.com", Course: "HND", Lead_Status: "Pending Applicant To Sign", Modified_Time: "2026-09-20T10:00:00Z" }),
   ];
 
   it("ranks lead sources by conversion rate with lead counts", () => {
@@ -363,7 +363,7 @@ describe("report figures", () => {
         infoRequest({ Email: "d@example.com", Lead_Source: "FB Lead", Created_Time: "2026-11-13T10:00:00Z" }),
         infoRequest({ Email: "e@example.com", Lead_Source: "", Created_Time: "2026-11-14T10:00:00Z" }),
         infoRequest({ Email: "f@example.com", Lead_Source: "Level 3 to 4", Created_Time: "2025-02-01T10:00:00Z" }),
-        applicant({ Email: "c@example.com", Lead_Status: "Totara Setting Up" }),
+        applicant({ Email: "c@example.com", Lead_Status: "Totara Setting Up", Modified_Time: "2026-11-25T10:00:00Z" }),
       ],
       grouped,
     );
@@ -410,6 +410,48 @@ describe("report figures", () => {
     const built = model(records);
     const ann = built.people.find((person) => person.name === "Ann")!;
     expect(sourceOptions(built, { from: null, to: null }, ann.id).map((option) => option.key)).toEqual(["ELCAS"]);
+  });
+
+  it("counts a conversion in the source and team rows in the period it happened, as the headline does", () => {
+    // Two November enquiries, one of which converts in December, and one December enquiry still open.
+    const built = buildModel({
+      config: EVERY_SOURCE,
+      fields: FIELDS,
+      records: [
+        infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-05T09:00:00Z" }),
+        infoRequest({ Email: "b@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-06T09:00:00Z" }),
+        infoRequest({ Email: "c@example.com", Lead_Source: "Level 3", Owner: { id: "U2", name: "Bob" }, Created_Time: "2026-12-03T09:00:00Z" }),
+        applicant({ id: "app-a", Email: "a@example.com", Lead_Status: "Totara Setting Up", Created_Time: "2026-11-20T09:00:00Z" }),
+      ],
+      conversionDates: { "app-a": "2026-12-02T10:00:00Z" },
+    });
+    const november = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
+    const december = { from: new Date("2026-12-01T00:00:00Z"), to: new Date("2027-01-01T00:00:00Z") };
+
+    // November: the enquiries were received but nothing had converted yet.
+    expect(summarise(built, november)).toMatchObject({ total: 2, conversions: 0 });
+    expect(summarise(built, november).bySource).toEqual([{ key: "ELCAS", leads: 2, conversions: 0, rate: 0 }]);
+
+    // December: the conversion shows against ELCAS and Ann although neither had a new lead.
+    const summary = summarise(built, december);
+    expect(summary).toMatchObject({ total: 1, conversions: 1 });
+    expect(summary.bySource).toEqual([
+      { key: "ELCAS", leads: 0, conversions: 1, rate: 0 },
+      { key: "Level 3", leads: 1, conversions: 0, rate: 0 },
+    ]);
+    expect(summary.byOwner.map((row) => [row.key, row.leads, row.conversions])).toEqual([
+      ["Ann", 0, 1],
+      ["Bob", 1, 0],
+    ]);
+    // The rows add up to the headline, and picking a source shows the same figures as its row.
+    expect(summary.bySource.reduce((sum, row) => sum + row.conversions, 0)).toBe(summary.conversions);
+    expect(summarise(built, december, null, "ELCAS")).toMatchObject({ total: 0, conversions: 1 });
+    expect(sourceTable(summary.bySource, sourceOptions(built, december))[0]).toMatchObject({
+      key: "ELCAS",
+      leads: 0,
+      conversions: 1,
+      latest: new Date("2026-11-06T09:00:00Z"),
+    });
   });
 
   it("dates a conversion on first Preparing Enrolment Contract, not the enquiry Created Time", () => {

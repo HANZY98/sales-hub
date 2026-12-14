@@ -296,7 +296,8 @@ export function Overview({
       <p className="text-xs text-mute">
         Leads received follow the enquiry Created Time in the chosen period. Conversions follow the date the person first
         moved into Preparing Enrolment Contract on the Admissions Blueprint (from Zoho&apos;s timeline), which is when the
-        sale happened. Historic students use their course start date. When both Blueprint and historic match, the Blueprint
+        sale happened. Lead sources{whole ? " and Team ranked" : ""} follow the same rule, so a row can show conversions
+        from enquiries received before this period. Historic students use their course start date. When both Blueprint and historic match, the Blueprint
         wins. A converted applicant with no matching sales enquiry counts as one lead and one conversion. A lead counts for
         its owner and for the person selected to take the call
         {whole ? ", so one lead can count for two people in Team ranked; the overview totals count it once" : ""}. Task figures

@@ -13,7 +13,9 @@ const linkClass = "font-semibold text-brand-strong hover:underline";
 /**
  * Every lead source, ranked by conversion rate, with the sources that sent
  * nothing in the period listed underneath. Clicking a source limits the page
- * to its leads; clicking it again, or "Show all sources", goes back.
+ * to its leads; clicking it again, or "Show all sources", goes back. Each row
+ * is worked out as the headline figures are, so a picked row and the headline
+ * show the same leads, conversions and rate.
  */
 export function LeadSources({
   rows,
@@ -35,7 +37,7 @@ export function LeadSources({
 }) {
   const [showAll, setShowAll] = useState(false);
 
-  const withLeads = rows.filter((row) => row.leads > 0).length;
+  const withLeads = rows.filter((row) => row.leads > 0 || row.conversions > 0).length;
   const limit = Math.max(withLeads, ROWS_SHOWN);
   const pickedRow = picked == null ? null : (rows.find((row) => row.key === picked) ?? null);
   // A picked source is never hidden behind "Show more".
@@ -61,7 +63,9 @@ export function LeadSources({
           <tbody>
             {visible.map((row, index) => {
               const selected = row === pickedRow;
-              const quiet = row.leads === 0;
+              // Conversions follow their own date, so a source can have them in a period when it sent no leads.
+              const noLeads = row.leads === 0;
+              const quiet = noLeads && row.conversions === 0;
               return (
                 <tr
                   key={row.key}
@@ -77,7 +81,7 @@ export function LeadSources({
                       title={selected ? "Show all sources" : `Show ${row.key} leads only`}
                       onPick={() => onPick(selected ? null : row.key)}
                     />
-                    {quiet ? (
+                    {noLeads ? (
                       row.latest ? (
                         <span className="ml-2 text-[11px] font-medium whitespace-nowrap text-mute">
                           last lead {fmtDate(row.latest)}
@@ -87,13 +91,13 @@ export function LeadSources({
                       <span className="ml-2 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium text-mute">small sample</span>
                     ) : null}
                   </td>
-                  <td className={`py-3 pr-4 text-right tabular-nums ${quiet ? "text-mute" : ""}`}>{num(row.leads)}</td>
+                  <td className={`py-3 pr-4 text-right tabular-nums ${noLeads ? "text-mute" : ""}`}>{num(row.leads)}</td>
                   <td className={`py-3 pr-4 text-right tabular-nums ${quiet ? "text-mute" : ""}`}>{num(row.conversions)}</td>
                   <td className="py-3 pr-5">
                     <div className="flex items-center gap-2.5">
                       <Bar share={topRate > 0 ? row.rate / topRate : 0} />
                       <span
-                        className={`w-12 shrink-0 text-right tabular-nums ${quiet ? "text-mute" : "font-semibold text-navy"}`}
+                        className={`w-12 shrink-0 text-right tabular-nums ${noLeads ? "text-mute" : "font-semibold text-navy"}`}
                       >
                         {pct(row.rate, row.leads)}
                       </span>
