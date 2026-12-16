@@ -1,4 +1,4 @@
 :HL["/sales-hub/_next/static/chunks/1v--9zk3xulv3.css","style"]
 2:[["children",{"s":"__PAGE__","h":160}]]
 1:[["children",{"s":"/_not-found","h":96,"c":"$Q2"}]]
-0:{"b":"wpDeuYmtiFGB4z-4D6H0c","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"OdLXG1z7i17W0RZ8si5mj","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
