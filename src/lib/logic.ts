@@ -54,6 +54,12 @@ export interface Lead {
    */
   creditIds: string[];
   course: string;
+  /**
+   * A course taken as well as the main one: the Bridging Maths row's name
+   * when the Bridging Maths box is ticked on the application, otherwise "".
+   * Counted in its own row of Sales by course.
+   */
+  extraCourse: string;
   created: Date | null;
   /** Course start date, for a lead matched to a student on the historic list. Otherwise null. */
   courseStart: Date | null;
@@ -74,6 +80,25 @@ export interface Diagnostics {
   sourceApi: string;
   courseField: ZohoField | null;
   courseCandidates: ZohoField[];
+  /**
+   * How the Course Select field and the Bridging Maths box on the application
+   * record were used, for leads received from `from` (null = every lead).
+   */
+  courseSelect: {
+    from: Date | null;
+    /** API names from the settings, "" when not used. */
+    courseApi: string;
+    bridgingApi: string;
+    /** Whether Zoho's field list has each one. */
+    courseField: ZohoField | null;
+    bridgingField: ZohoField | null;
+    /** Sales whose course came from Course Select. */
+    sales: number;
+    /** Sales from an application record whose Course Select is empty. */
+    salesWithoutCourse: number;
+    /** Sales counted in the Bridging Maths row. */
+    bridgingSales: number;
+  };
   /** The field saying who was selected to take the call, when one was found. */
   callTakerField: ZohoField | null;
   /** Call-taker names that match no Zoho user, so can't be tied to a sign-in. */
@@ -197,6 +222,11 @@ export interface Summary {
   bySource: GroupStat[];
   byOwner: OwnerStat[];
   byCourse: { key: string; conversions: number }[];
+  /**
+   * Sales counted in two rows of byCourse: their main course and Bridging
+   * Maths. The rows add up to the sales with a course plus this.
+   */
+  twoCourseSales: number;
 }
 
 /** A team member's figures. id is their Zoho user id, or "" when unknown. */
@@ -284,6 +314,17 @@ export function plainValue(value: unknown): string {
     return "";
   }
   return String(value);
+}
+
+/**
+ * True when a tick box has been ticked. Zoho holds one as true/false, or, for
+ * a list of boxes, as the list of the options that are ticked.
+ */
+export function isTicked(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(isTicked);
+  if (typeof value === "boolean") return value;
+  const text = plainValue(value).trim().toLowerCase();
+  return text !== "" && !["false", "no", "0", "none", "-none-"].includes(text);
 }
 
 export function fieldLabel(field: ZohoField | null | undefined): string {
@@ -540,6 +581,10 @@ interface Applicant {
   state: string;
   converted: boolean;
   course: string;
+  /** The Course Select field on the application record. */
+  courseSelect: string;
+  /** Whether the Bridging Maths box on the application record is ticked. */
+  bridgingMaths: boolean;
   created: Date | null;
   modified: Date | null;
   layoutName: string;
@@ -598,6 +643,28 @@ export function buildModel(input: {
     ? { field: findField(fields, names.course) ?? { api_name: names.course }, candidates: [] }
     : detectCourseField(fields);
   const courseApi = courseDetection.field?.api_name ?? null;
+
+  // From the day given in the settings, an application's course is its Course
+  // Select field, and a ticked Bridging Maths box counts as a course as well.
+  const courseSelectFrom = courseSelectStart(config);
+  const usesCourseSelect = (created: Date | null) =>
+    !courseSelectFrom || (created != null && created >= courseSelectFrom);
+  const isBridgingCourse = (course: string) =>
+    config.bridgingMathsName !== "" && norm(course).startsWith(norm(config.bridgingMathsName));
+  /** Gives the lead credited with an application that application's course. */
+  const takeCourse = (lead: Lead, applicant: Applicant) => {
+    if (!usesCourseSelect(lead.created)) {
+      if (applicant.course) lead.course = applicant.course;
+      return;
+    }
+    const course = applicant.courseSelect || applicant.course;
+    if (course) lead.course = course;
+    // The bridging course bought on its own counts once, in the same row.
+    lead.extraCourse =
+      config.bridgingMathsName !== "" && (applicant.bridgingMaths || isBridgingCourse(applicant.courseSelect))
+        ? config.bridgingMathsName
+        : "";
+  };
 
   const stateOf = (record: ZohoRecord) => (stateApi ? plainValue(record[stateApi]) : "");
   const isConvertedState = (state: string) => state !== "" && convertedSet.has(norm(state));
@@ -672,6 +739,7 @@ export function buildModel(input: {
         callTaker: taker.name,
         creditIds: [],
         course,
+        extraCourse: "",
         created: toDate(record.Created_Time),
         courseStart: null,
         layoutName,
@@ -694,6 +762,8 @@ export function buildModel(input: {
         state,
         converted: isConvertedState(state),
         course,
+        courseSelect: names.courseSelect ? plainValue(record[names.courseSelect]).trim() : "",
+        bridgingMaths: names.bridgingMaths ? isTicked(record[names.bridgingMaths]) : false,
         created: toDate(record.Created_Time),
         modified: toDate(record.Modified_Time),
         layoutName,
@@ -727,7 +797,7 @@ export function buildModel(input: {
     group.forEach((lead, index) => {
       lead.result = index === 0 ? "converted" : "duplicate";
       lead.applicant = { id: applicant.id, state: applicant.state, via: "blueprint" };
-      if (index === 0 && applicant.course) lead.course = applicant.course;
+      if (index === 0) takeCourse(lead, applicant);
     });
     conversions++;
   }
@@ -741,7 +811,7 @@ export function buildModel(input: {
   let unmatchedApplicants = 0;
   let unmatchedApplications = 0;
   const addDirect = (applicant: Applicant) => {
-    salesLeads.push({
+    const lead: Lead = {
       id: applicant.id,
       name: applicant.name,
       email: applicant.email,
@@ -753,13 +823,16 @@ export function buildModel(input: {
       callTaker: "",
       creditIds: [],
       course: applicant.course,
+      extraCourse: "",
       created: applicant.created,
       courseStart: null,
       layoutName: applicant.layoutName,
       result: applicant.converted ? "converted" : "applied",
       applicant: { id: applicant.id, state: applicant.state, via: "blueprint" },
       raw: applicant.raw,
-    });
+    };
+    takeCourse(lead, applicant);
+    salesLeads.push(lead);
     if (applicant.converted) {
       unmatchedApplicants++;
       conversions++;
@@ -890,8 +963,18 @@ export function buildModel(input: {
     open.forEach((lead, index) => {
       lead.result = index === 0 ? "applied" : "duplicate";
       lead.applicant = { id: applicant.id, state: applicant.state, via: "blueprint" };
-      if (index === 0 && applicant.course) lead.course = applicant.course;
+      if (index === 0) takeCourse(lead, applicant);
     });
+  }
+
+  // How Course Select and the Bridging Maths box were used, for the Setup check.
+  const applicantById = new Map(applicants.map((applicant) => [applicant.id, applicant]));
+  const courseSelectUse = { sales: 0, salesWithoutCourse: 0, bridgingSales: 0 };
+  for (const lead of salesLeads) {
+    if (lead.result !== "converted" || lead.applicant?.via !== "blueprint" || !usesCourseSelect(lead.created)) continue;
+    if (applicantById.get(lead.applicant.id)?.courseSelect) courseSelectUse.sales++;
+    else courseSelectUse.salesWithoutCourse++;
+    if (lead.extraCourse) courseSelectUse.bridgingSales++;
   }
 
   const picklistStates = pickValues(stateField);
@@ -965,6 +1048,14 @@ export function buildModel(input: {
       sourceApi: names.source,
       courseField: courseDetection.field,
       courseCandidates: courseDetection.candidates,
+      courseSelect: {
+        from: courseSelectFrom,
+        courseApi: names.courseSelect,
+        bridgingApi: names.bridgingMaths,
+        courseField: names.courseSelect ? findField(fields, names.courseSelect) : null,
+        bridgingField: names.bridgingMaths ? findField(fields, names.bridgingMaths) : null,
+        ...courseSelectUse,
+      },
       callTakerField,
       callTakersUnmatched: [...callTakersUnmatched].sort(),
       layoutInfoMissing,
@@ -1005,6 +1096,20 @@ export function buildModel(input: {
 /** The first day the application step is counted from, or null when it is counted for every lead. */
 export function funnelStart(config: Pick<HubConfig, "funnelFrom">): Date | null {
   return toLocalDay(config.funnelFrom);
+}
+
+/** A lead's course as shown in a list: the main course, with "+ Bridging Maths" when that is taken as well. */
+export function courseText(lead: Pick<Lead, "course" | "extraCourse">): string {
+  const course = lead.course.trim();
+  const extra = lead.extraCourse.trim();
+  if (!extra) return course;
+  if (!course || norm(course).startsWith(norm(extra))) return extra;
+  return `${course} + ${extra}`;
+}
+
+/** The first day Course Select and the Bridging Maths box are read from, or null for every lead. */
+export function courseSelectStart(config: Pick<HubConfig, "courseSelectFrom">): Date | null {
+  return toLocalDay(config.courseSelectFrom);
 }
 
 /**
@@ -1248,11 +1353,19 @@ export function summarise(
   const leads = scoped.filter((lead) => inRange(lead.created, range));
   const converted = leads.filter((lead) => lead.result === "converted");
 
+  // A sale counts once under its course. One with Bridging Maths as well counts
+  // once more, in the Bridging Maths row; the bridging course bought on its
+  // own counts only there.
   const courses = new Map<string, number>();
+  const count = (key: string) => courses.set(key, (courses.get(key) ?? 0) + 1);
+  let twoCourseSales = 0;
   for (const lead of converted) {
+    const extra = lead.extraCourse.trim();
     const key = courseLabel(lead.course);
-    if (!key) continue;
-    courses.set(key, (courses.get(key) ?? 0) + 1);
+    const main = key != null && !(extra && norm(key).startsWith(norm(extra)));
+    if (main) count(key);
+    if (extra) count(extra);
+    if (main && extra) twoCourseSales++;
   }
 
   const applications = leads.filter(hasApplied).length;
@@ -1272,6 +1385,7 @@ export function summarise(
     byCourse: [...courses.entries()]
       .map(([key, count]) => ({ key, conversions: count }))
       .sort((a, b) => b.conversions - a.conversions || a.key.localeCompare(b.key)),
+    twoCourseSales,
   };
 }
 

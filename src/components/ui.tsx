@@ -18,12 +18,14 @@ export function Panel({ title, hint, children }: { title: string; hint?: string;
 
 /**
  * One headline figure with a short explanation under it. `info` adds an "i"
- * symbol next to the heading that shows a longer explanation on hover. `rate`
- * is a percentage shown beside the figure, which the note then describes.
+ * symbol next to the heading that shows a longer explanation on hover.
+ * When `of` is given, the figure reads as "20 / 107 | 18.7%": the count, the
+ * total it is out of, then the percentage after a bar.
  */
 export function Kpi({
   label,
   value,
+  of,
   rate,
   note,
   tone,
@@ -31,6 +33,8 @@ export function Kpi({
 }: {
   label: string;
   value: string;
+  /** The total the figure is out of, shown after a slash. */
+  of?: string;
   rate?: string;
   note: string;
   tone: string;
@@ -42,9 +46,15 @@ export function Kpi({
         <p className="text-[13px] font-medium text-body">{label}</p>
         {info ? <InfoTip label={`How the ${label.toLowerCase()} figure is worked out`}>{info}</InfoTip> : null}
       </div>
-      <p className={`mt-2 flex flex-wrap items-baseline gap-x-3 font-display font-extrabold tracking-tight tabular-nums ${tone}`}>
+      <p className={`mt-2 flex flex-wrap items-baseline gap-x-2.5 font-display font-extrabold tracking-tight tabular-nums ${tone}`}>
         <span className="text-4xl">{value}</span>
-        {rate ? <span className="text-2xl">{rate}</span> : null}
+        {of ? <span className="text-2xl">/ {of}</span> : null}
+        {rate ? (
+          <>
+            {of ? <span className="text-2xl text-mute font-semibold">|</span> : null}
+            <span className="text-2xl">{rate}</span>
+          </>
+        ) : null}
       </p>
       <p className="mt-1.5 text-xs text-mute">{note}</p>
     </div>

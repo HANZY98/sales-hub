@@ -63,6 +63,7 @@ export function Overview({
   summary,
   funnel,
   funnelFrom,
+  courseSelectFrom,
   tasks,
   whole,
   preview,
@@ -92,6 +93,8 @@ export function Overview({
   funnel: boolean;
   /** The first day the application step is counted from, when there is one. */
   funnelFrom: Date | null;
+  /** The first day Course Select and Bridging Maths are read from, when there is one. */
+  courseSelectFrom: Date | null;
   tasks: TaskSummary;
   /** True when showing the whole company rather than one person. */
   whole: boolean;
@@ -144,7 +147,14 @@ export function Overview({
   );
 
   const courses = (
-    <Panel title={funnel ? "Sales by course" : "Conversions by course"} hint="Course taken from the application">
+    <Panel
+      title={funnel ? "Sales by course" : "Conversions by course"}
+      hint={
+        courseSelectFrom
+          ? `From ${fmtDate(courseSelectFrom)}: Course Select on the application, with Bridging Maths counted on its own`
+          : "Course taken from the application"
+      }
+    >
       {!courseFieldFound ? (
         <EmptyNote>No course field was found in the CRM.</EmptyNote>
       ) : summary.byCourse.length === 0 ? (
@@ -327,6 +337,7 @@ function FunnelKpis({
         <Kpi
           label="Applications"
           value={num(summary.applications)}
+          of={num(summary.total)}
           rate={alreadyApplied ? "N/A" : pct(summary.applicationRate, summary.total)}
           note={
             alreadyApplied
@@ -352,6 +363,7 @@ function FunnelKpis({
         <Kpi
           label="Sales"
           value={num(summary.conversions)}
+          of={num(summary.applications)}
           rate={pct(summary.saleRate, summary.applications)}
           note="Application → sale: sales ÷ applications"
           tone="text-good"
@@ -403,7 +415,9 @@ function ClassicKpis({ summary }: { summary: Summary }) {
       <Kpi
         label="Conversions"
         value={num(summary.conversions)}
-        note="Of the leads received in this period"
+        of={num(summary.total)}
+        rate={pct(summary.rate, summary.total)}
+        note="Conversions ÷ leads received"
         tone="text-good"
         info={
           <>
@@ -414,24 +428,10 @@ function ClassicKpis({ summary }: { summary: Summary }) {
             </span>
             <span className="block">
               <strong className="font-semibold text-navy">Example:</strong> Jo enquired on 20 September and reached
-              Preparing Enrolment Contract in November. Jo is one conversion among September&apos;s leads.
+              Preparing Enrolment Contract in November. Jo is one conversion among September&apos;s leads. 20
+              conversions of 100 leads is 20 ÷ 100 = 20.0%.
             </span>
             <span className="block">A recent period&apos;s figure grows as more of its leads convert.</span>
-          </>
-        }
-      />
-      <Kpi
-        label="Conversion rate"
-        value={pct(summary.rate, summary.total)}
-        note="Conversions ÷ leads received"
-        tone="text-brand-strong"
-        info={
-          <>
-            <span className="block">The share of the leads received in this period that have converted.</span>
-            <span className="block">
-              <strong className="font-semibold text-navy">Example:</strong> 100 leads received in the month, 20 of them
-              converted, is 20 ÷ 100 = 20.0%.
-            </span>
           </>
         }
       />

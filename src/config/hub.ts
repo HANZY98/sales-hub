@@ -53,12 +53,29 @@ export interface HubConfig {
    * admissions layout has no Lead Source set. "" leaves it as no source.
    */
   applicationSourceName: string;
+  /**
+   * The first day ("YYYY-MM-DD") from which the course of an application is
+   * read from the Course Select field on the application record, and its
+   * Bridging Maths box is counted. Leads received earlier keep the course
+   * they always had. "" reads it for every lead.
+   */
+  courseSelectFrom: string;
+  /**
+   * The row of Sales by course that counts Bridging Maths: one for each sale
+   * whose Bridging Maths box is ticked, as well as its main course, and one
+   * for a sale of the bridging course on its own.
+   */
+  bridgingMathsName: string;
   /** Field API names. null means the hub finds the field itself. */
   fields: {
     email: string;
     source: string;
     state: string | null;
     course: string | null;
+    /** The course picked on the application record (label "Course Select"). "" = not used. */
+    courseSelect: string;
+    /** The Bridging Maths box on the application record. "" = not used. */
+    bridgingMaths: string;
     callTaker: string | null;
     /**
      * Preferred call date/time on the Information Request (label
@@ -167,6 +184,13 @@ export const HUB_CONFIG: HubConfig = {
   // in through the application form, so it is reported under this source.
   applicationSourceName: "Application Form",
 
+  // For leads received from 1 November 2026, the course of an application is
+  // the Course Select field on its application record (the plain Course field
+  // is empty there), and a ticked Bridging Maths box adds one to the Bridging
+  // Maths row. Earlier leads keep the course they had.
+  courseSelectFrom: "2026-11-01",
+  bridgingMathsName: "Bridging Maths",
+
   fields: {
     email: "Email",
     source: "Lead_Source",
@@ -174,6 +198,11 @@ export const HUB_CONFIG: HubConfig = {
     state: null,
     // The field labelled "Course", or the closest match.
     course: null,
+    // On the Admissions NEW layout: "Course Select", and the tick box
+    // "Bridging Maths (£195 with any HNC or Top Up HND engineering course)".
+    // API names confirmed against live records on 16 Dec 2026.
+    courseSelect: "Course_Select",
+    bridgingMaths: "Bridging_Maths_NEW",
     // Who was selected to take the call: a user field with "call" in its label.
     // A lead counts for its owner and for this person.
     callTaker: null,

@@ -4,6 +4,7 @@
  */
 import type { HubConfig } from "../config/hub";
 import { preferredContactField } from "./calendar";
+import { fmtDate } from "./format";
 import { fieldLabel, funnelStart, resolveAccess, type HubModel, type SalesTeam } from "./logic";
 import type { HubData, Viewer } from "./types";
 
@@ -332,11 +333,35 @@ export function buildChecks(
         `API name ${diagnostics.courseField.api_name}.` +
         (others.length > 0 ? ` Chosen as the closest match; also considered ${quoted(others)}.` : ""),
     });
-  } else {
+  } else if (!diagnostics.courseSelect.courseApi) {
     checks.push({
       level: "warn",
       title: "Course field not found",
       detail: 'No suitable field has "course" in its label, so sales by course can\'t be shown.',
+    });
+  }
+
+  const courseSelect = diagnostics.courseSelect;
+  if (courseSelect.courseApi) {
+    const from = courseSelect.from ? ` from ${fmtDate(courseSelect.from)}` : "";
+    checks.push({
+      level: "ok",
+      title: `Course Select on the application${from}`,
+      detail:
+        `API name ${courseSelect.courseApi}` +
+        (courseSelect.courseField ? "" : " (not in the field list for this sign-in; still read from each record)") +
+        `. ${count(courseSelect.sales)} sales took their course from it` +
+        (courseSelect.salesWithoutCourse
+          ? `; ${count(courseSelect.salesWithoutCourse)} sales from an application had no Course Select`
+          : "") +
+        ".",
+    });
+  }
+  if (courseSelect.bridgingApi) {
+    checks.push({
+      level: "ok",
+      title: `Bridging Maths box: ${courseSelect.bridgingApi}`,
+      detail: `${count(courseSelect.bridgingSales)} sales are counted in the Bridging Maths row (the box ticked, or Bridging Maths chosen as the course).`,
     });
   }
 

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HUB_CONFIG } from "@/config/hub";
 import { fmtDate, formatValue, num } from "@/lib/format";
-import { fieldLabel, hasApplied, layoutOf, type Lead, type LeadResult } from "@/lib/logic";
+import { courseText, fieldLabel, hasApplied, layoutOf, type Lead, type LeadResult } from "@/lib/logic";
 import type { HubData } from "@/lib/types";
 import { openInZoho } from "@/lib/zoho";
 import { EmptyNote, inputClass, ResultBadge } from "./ui";
@@ -193,7 +193,7 @@ export function LeadsView({
     return leads.filter((lead) => {
       if (!matchesFilter(lead, filter)) return false;
       if (!query) return true;
-      return [lead.name, lead.email, lead.source, lead.course, lead.owner, lead.callTaker].some((value) =>
+      return [lead.name, lead.email, lead.source, courseText(lead), lead.owner, lead.callTaker].some((value) =>
         value.toLowerCase().includes(query),
       );
     });
@@ -282,8 +282,8 @@ export function LeadsView({
                   </td>
                   <td className="max-w-[15rem] truncate py-2.5 pr-3">{lead.email || "–"}</td>
                   <td className="py-2.5 pr-3">{lead.source || "–"}</td>
-                  <td className="max-w-[16rem] truncate py-2.5 pr-3" title={lead.course}>
-                    {lead.course || "–"}
+                  <td className="max-w-[16rem] truncate py-2.5 pr-3" title={courseText(lead)}>
+                    {courseText(lead) || "–"}
                   </td>
                   <td className="py-2.5 pr-3">{lead.owner || "–"}</td>
                   <td className="py-2.5 pr-3">{lead.callTaker || "–"}</td>

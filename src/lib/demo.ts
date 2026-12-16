@@ -146,6 +146,10 @@ export function buildSampleData(now: Date): {
     field("Phone", "Phone", "phone"),
     field("Lead_Source", "Lead Source", "picklist", SOURCES.map((source) => source.name)),
     field("Course", "Course", "picklist", COURSES),
+    field("Course_Select", "Course Select", "picklist", COURSES),
+    field("Bridging_Maths_NEW", "Bridging Maths", "multiselectpicklist", [
+      "Bridging Maths (£195 with any HNC or Top Up HND engineering course)",
+    ]),
     field("Call_Requested", "Would you like a call?", "boolean"),
     field("Call_Taken_By", "Call taken by", "userlookup"),
     field("Preferred_Contact_Date_Time", "Preferred Contact Date & Time", "datetime"),
@@ -182,7 +186,13 @@ export function buildSampleData(now: Date): {
   const admissions: ZohoLayout = {
     id: "L3",
     name: "Admissions NEW",
-    sections: [contact, { display_label: "Application", fields: layoutFields(["Course", "Lead_Status", "Owner"]) }],
+    sections: [
+      contact,
+      {
+        display_label: "Application",
+        fields: layoutFields(["Course_Select", "Bridging_Maths_NEW", "Lead_Status", "Owner"]),
+      },
+    ],
   };
 
   const records: ZohoRecord[] = [];
@@ -199,13 +209,20 @@ export function buildSampleData(now: Date): {
   };
   const addApplicant = (lead: ZohoRecord, state: string, daysBack: number) => {
     const email = String(lead.Email);
+    const course = random() < 0.85 ? lead.Course : pick(COURSES);
     add(admissions, {
       First_Name: lead.First_Name,
       Last_Name: lead.Last_Name,
       Email: random() < 0.3 ? email.toUpperCase() : email,
       Phone: lead.Phone,
       Lead_Source: lead.Lead_Source,
-      Course: random() < 0.85 ? lead.Course : pick(COURSES),
+      Course: null,
+      Course_Select: course,
+      // About one sale in five also ticks Bridging Maths.
+      Bridging_Maths_NEW:
+        CONVERTED.includes(state) && random() < 0.2
+          ? ["Bridging Maths (£195 with any HNC or Top Up HND engineering course)"]
+          : [],
       Lead_Status: state,
       Owner: { name: "Admissions Team", id: "U9" },
       Created_Time: daysAgo(daysBack),
@@ -299,13 +316,16 @@ export function buildSampleData(now: Date): {
 
   // People who applied without sending an enquiry first.
   for (let j = 0; j < 7; j++) {
+    const course = pick(COURSES);
     add(admissions, {
       First_Name: pick(FIRST),
       Last_Name: pick(LAST),
       Email: `direct.applicant${j + 1}@example.com`,
       Phone: "01632 960000",
       Lead_Source: "Application Form",
-      Course: pick(COURSES),
+      Course: null,
+      Course_Select: course,
+      Bridging_Maths_NEW: j === 0 ? ["Bridging Maths (£195 with any HNC or Top Up HND engineering course)"] : [],
       Lead_Status: pick(CONVERTED),
       Owner: { name: "Admissions Team", id: "U9" },
       Created_Time: daysAgo(20 + j),

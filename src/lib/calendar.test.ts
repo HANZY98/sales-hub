@@ -30,6 +30,7 @@ function lead(values: Partial<Lead> & { raw: ZohoRecord }): Lead {
     source: values.source ?? "Website",
     sourceGroup: values.sourceGroup ?? values.source ?? "Website",
     funnelSourceGroup: values.funnelSourceGroup ?? values.sourceGroup ?? values.source ?? "Website",
+    extraCourse: values.extraCourse ?? "",
     owner: values.owner ?? "Demi",
     ownerId: values.ownerId ?? "U0",
     callTaker: values.callTaker ?? "",

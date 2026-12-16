@@ -11,6 +11,7 @@ import { loadHistoricStudents } from "@/lib/historic";
 import {
   buildModel,
   buildTasks,
+  courseSelectStart,
   funnelShownSources,
   funnelStart,
   resolveAccess,
@@ -266,11 +267,14 @@ function Ready({
           summary={summary}
           funnel={funnel}
           funnelFrom={funnelStart(HUB_CONFIG)}
+          courseSelectFrom={courseSelectStart(HUB_CONFIG)}
           tasks={taskSummary}
           whole={whole}
           preview={data.preview}
           tasksUnavailable={tasksUnavailable != null}
-          courseFieldFound={model.diagnostics.courseField != null}
+          courseFieldFound={
+            model.diagnostics.courseField != null || model.diagnostics.courseSelect.courseApi !== ""
+          }
           smallSampleBelow={HUB_CONFIG.smallSampleBelow}
           teamIds={teamIds}
           sourceRows={sourceRows}

@@ -237,6 +237,60 @@ describe("conversion rule", () => {
     ]);
     expect(result.leads[0].course).toBe("HND");
   });
+
+  it("from November, takes the course from Course Select and counts a ticked Bridging Maths box as well", () => {
+    const built = model([
+      infoRequest({ Email: "a@example.com", Course: "Old Course", Created_Time: "2026-11-05T10:00:00Z" }),
+      applicant({
+        Email: "a@example.com",
+        Course: null,
+        Course_Select: "HNC in Electrical and Electronic Engineering",
+        Bridging_Maths_NEW: ["Bridging Maths (£195 with any HNC or Top Up HND engineering course)"],
+        Lead_Status: "Totara Setting Up",
+        Created_Time: "2026-11-20T10:00:00Z",
+      }),
+      infoRequest({ Email: "b@example.com", Created_Time: "2026-11-06T10:00:00Z" }),
+      applicant({
+        Email: "b@example.com",
+        Course_Select: "Bridging Maths Course",
+        Bridging_Maths_NEW: [],
+        Lead_Status: "Enrole/Finished Admissions Process",
+        Created_Time: "2026-11-21T10:00:00Z",
+      }),
+      // Before November: the Course Select field is ignored and Bridging Maths is not counted.
+      infoRequest({ Email: "c@example.com", Course: "HNC", Created_Time: "2026-10-15T10:00:00Z" }),
+      applicant({
+        Email: "c@example.com",
+        Course: "HND",
+        Course_Select: "Top up HND in Mechanical Engineering",
+        Bridging_Maths_NEW: ["Bridging Maths (£195 with any HNC or Top Up HND engineering course)"],
+        Lead_Status: "Totara Setting Up",
+        Created_Time: "2026-11-01T10:00:00Z",
+      }),
+    ]);
+    const a = built.leads.find((lead) => lead.email === "a@example.com")!;
+    const b = built.leads.find((lead) => lead.email === "b@example.com")!;
+    const c = built.leads.find((lead) => lead.email === "c@example.com")!;
+    expect(a).toMatchObject({
+      course: "HNC in Electrical and Electronic Engineering",
+      extraCourse: "Bridging Maths",
+      result: "converted",
+    });
+    expect(b).toMatchObject({ course: "Bridging Maths Course", extraCourse: "Bridging Maths", result: "converted" });
+    expect(c).toMatchObject({ course: "HND", extraCourse: "", result: "converted" });
+
+    const november = summarise(built, { from: new Date(2026, 10, 1), to: null });
+    expect(november.byCourse).toEqual([
+      { key: "Bridging Maths", conversions: 2 },
+      { key: "HNC in Electrical and Electronic Engineering", conversions: 1 },
+    ]);
+    expect(november.twoCourseSales).toBe(1);
+    expect(november.conversions).toBe(2);
+
+    const october = summarise(built, { from: new Date(2026, 9, 1), to: new Date(2026, 10, 1) });
+    expect(october.byCourse).toEqual([{ key: "HND", conversions: 1 }]);
+    expect(october.twoCourseSales).toBe(0);
+  });
 });
 
 describe("layouts", () => {
