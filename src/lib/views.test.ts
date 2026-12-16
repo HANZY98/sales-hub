@@ -134,7 +134,7 @@ describe("lead sources picked out by a saved Zoho filter", () => {
 
   it("reports a lead that meets the filter under the filter's name, not its Lead Source field", () => {
     const built = buildModel({ config: HUB_CONFIG, fields, records, views: [ELCAS_VIEW] });
-    expect(summarise(built, all).bySource).toEqual([
+    expect(summarise(built, all).bySource).toMatchObject([
       { key: "ELCAS", leads: 3, conversions: 1, rate: 1 / 3 },
       { key: "Information Requests", leads: 2, conversions: 0, rate: 0 },
     ]);

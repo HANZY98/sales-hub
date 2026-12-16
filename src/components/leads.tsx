@@ -3,19 +3,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HUB_CONFIG } from "@/config/hub";
 import { fmtDate, formatValue, num } from "@/lib/format";
-import { fieldLabel, layoutOf, type Lead, type LeadResult } from "@/lib/logic";
+import { fieldLabel, hasApplied, layoutOf, type Lead, type LeadResult } from "@/lib/logic";
 import type { HubData } from "@/lib/types";
 import { openInZoho } from "@/lib/zoho";
 import { EmptyNote, inputClass, ResultBadge } from "./ui";
 
 const PAGE_SIZE = 100;
 
-const FILTERS: { key: "all" | LeadResult; label: string }[] = [
+/** "applications" takes in sales as well: a sale is still an application. */
+type Filter = "all" | "applications" | Exclude<LeadResult, "applied">;
+
+const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "open", label: "Open" },
-  { key: "converted", label: "Converted" },
+  { key: "applications", label: "Applications" },
+  { key: "converted", label: "Sales" },
   { key: "duplicate", label: "Repeat enquiries" },
 ];
+
+function matchesFilter(lead: Lead, filter: Filter): boolean {
+  if (filter === "all") return true;
+  if (filter === "applications") return hasApplied(lead);
+  return lead.result === filter;
+}
 
 interface Section {
   title: string;
@@ -95,7 +105,11 @@ function LeadDrawer({ lead, data, onClose }: { lead: Lead | null; data: HubData;
               ) : null}
             </div>
             {lead.applicant ? (
-              <p className="mt-3 rounded-lg bg-good-soft px-3 py-2 text-sm text-good-strong">
+              <p
+                className={`mt-3 rounded-lg px-3 py-2 text-sm ${
+                  lead.result === "applied" ? "bg-warn-soft text-warn" : "bg-good-soft text-good-strong"
+                }`}
+              >
                 {lead.applicant.via === "historic" ? (
                   <>
                     {lead.result === "converted" ? "Matched to a historic student" : "This person matched a historic student"}
@@ -105,13 +119,13 @@ function LeadDrawer({ lead, data, onClose }: { lead: Lead | null; data: HubData;
                         on <strong className="font-semibold">{lead.course}</strong>
                       </>
                     ) : null}
-                    {lead.result === "duplicate" ? ". The conversion is credited to their first enquiry." : "."}
+                    {lead.result === "duplicate" ? ". The sale is credited to their first enquiry." : "."}
                   </>
                 ) : (
                   <>
-                    {lead.result === "converted" ? "Their application" : "This person's application"} is at{" "}
+                    {lead.result === "duplicate" ? "This person's application" : "Their application"} is at{" "}
                     <strong className="font-semibold">{lead.applicant.state}</strong>
-                    {lead.result === "duplicate" ? ". The conversion is credited to their first enquiry." : "."}
+                    {lead.result === "duplicate" ? ". It is credited to their first enquiry." : "."}
                   </>
                 )}
               </p>
@@ -170,14 +184,14 @@ export function LeadsView({
   onClearSource?: () => void;
 }) {
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | LeadResult>("all");
+  const [filter, setFilter] = useState<Filter>("all");
   const [shown, setShown] = useState(PAGE_SIZE);
   const [openLead, setOpenLead] = useState<Lead | null>(null);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return leads.filter((lead) => {
-      if (filter !== "all" && lead.result !== filter) return false;
+      if (!matchesFilter(lead, filter)) return false;
       if (!query) return true;
       return [lead.name, lead.email, lead.source, lead.course, lead.owner, lead.callTaker].some((value) =>
         value.toLowerCase().includes(query),

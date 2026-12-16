@@ -11,8 +11,10 @@ import { loadHistoricStudents } from "@/lib/historic";
 import {
   buildModel,
   buildTasks,
+  funnelStart,
   resolveAccess,
   salesTeam,
+  showsFunnel,
   sourceBreakdown,
   sourceOptions,
   sourcePartLeads,
@@ -119,8 +121,13 @@ function Ready({
   const scopeId = company ? (picked?.id ?? null) : (viewer?.id ?? "");
   const whole = company && !picked;
 
+  // A period that starts once the application step is recorded is shown as leads,
+  // applications and sales; an earlier one as leads and conversions, as before.
+  const funnel = showsFunnel(range, HUB_CONFIG);
+  const rankBy = funnel ? "application" : "sale";
+
   // Leads count for their owner and their call taker; tasks for their owner.
-  const overall = useMemo(() => summarise(model, range, scopeId), [model, range, scopeId]);
+  const overall = useMemo(() => summarise(model, range, scopeId, null, rankBy), [model, range, scopeId, rankBy]);
   // Every source these leads have come from, so one that sent nothing in this period is still listed.
   const sourceRows = useMemo(
     () =>
@@ -133,8 +140,8 @@ function Ready({
   // A source picked in the Lead sources table limits the figures and the Leads tab to its leads.
   const sourceKey = source != null && sourceRows.some((row) => row.key === source) ? source : null;
   const summary = useMemo(
-    () => (sourceKey == null ? overall : summarise(model, range, scopeId, sourceKey)),
-    [overall, model, range, scopeId, sourceKey],
+    () => (sourceKey == null ? overall : summarise(model, range, scopeId, sourceKey, rankBy)),
+    [overall, model, range, scopeId, sourceKey, rankBy],
   );
   // What the "Other" row is made of, listed under it when it is picked.
   const otherSource = HUB_CONFIG.shownSources.length > 0 ? HUB_CONFIG.otherSourcesName : "";
@@ -253,6 +260,8 @@ function Ready({
       {tab === "overview" ? (
         <Overview
           summary={summary}
+          funnel={funnel}
+          funnelFrom={funnelStart(HUB_CONFIG)}
           tasks={taskSummary}
           whole={whole}
           preview={data.preview}

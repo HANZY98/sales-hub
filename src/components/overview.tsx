@@ -1,21 +1,23 @@
-import { num, pct } from "@/lib/format";
+import { fmtDate, num, pct } from "@/lib/format";
 import type { GroupStat, Lead, SourceRow, Summary, TaskSummary } from "@/lib/logic";
 import { LeadSources } from "./lead-sources";
 import { TaskTable, TeamTasksTable } from "./tasks";
-import { Bar, EmptyNote, Kpi, Panel, PersonName } from "./ui";
+import { Bar, EmptyNote, FunnelCells, FunnelHead, Kpi, Panel, PersonName } from "./ui";
 
 const TASKS_ON_OVERVIEW = 6;
 
-/** Groups ranked best to worst by conversion rate, with lead counts alongside. */
+/** Groups ranked best to worst, with their figures alongside: the funnel, or leads, conversions and rate. */
 function RankTable({
   nameHeader,
   rows,
+  funnel,
   smallSampleBelow,
   onPick,
   empty = "No leads were received in this period.",
 }: {
   nameHeader: string;
   rows: (GroupStat & { id?: string })[];
+  funnel: boolean;
   smallSampleBelow: number;
   onPick?: (id: string) => void;
   empty?: string;
@@ -23,38 +25,33 @@ function RankTable({
   if (rows.length === 0) return <EmptyNote>{empty}</EmptyNote>;
   const topRate = Math.max(...rows.map((row) => row.rate));
   return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="border-b border-line text-left text-xs text-mute">
-          <th className="w-10 py-2.5 pl-5 font-medium">#</th>
-          <th className="py-2.5 font-medium">{nameHeader}</th>
-          <th className="py-2.5 pr-4 text-right font-medium">Leads</th>
-          <th className="py-2.5 pr-4 text-right font-medium">Conversions</th>
-          <th className="w-40 py-2.5 pr-5 font-medium">Rate</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row, index) => (
-          <tr key={row.id || row.key} className="border-b border-line last:border-0">
-            <td className="py-3 pl-5 text-mute tabular-nums">{index + 1}</td>
-            <td className="py-3 pr-3 font-medium text-navy">
-              <PersonName name={row.key} onPick={onPick && row.id ? () => onPick(row.id!) : undefined} />
-              {row.leads < smallSampleBelow ? (
-                <span className="ml-2 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium text-mute">small sample</span>
-              ) : null}
-            </td>
-            <td className="py-3 pr-4 text-right tabular-nums">{num(row.leads)}</td>
-            <td className="py-3 pr-4 text-right tabular-nums">{num(row.conversions)}</td>
-            <td className="py-3 pr-5">
-              <div className="flex items-center gap-2.5">
-                <Bar share={topRate > 0 ? row.rate / topRate : 0} />
-                <span className="w-12 shrink-0 text-right font-semibold text-navy tabular-nums">{pct(row.rate, row.leads)}</span>
-              </div>
-            </td>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-line text-left text-xs text-mute">
+            <th className="w-10 py-2.5 pl-5 align-bottom font-medium">#</th>
+            <th className="py-2.5 align-bottom font-medium">{nameHeader}</th>
+            <FunnelHead funnel={funnel} />
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={row.id || row.key} className="border-b border-line last:border-0">
+              <td className="py-3 pl-5 text-mute tabular-nums">{index + 1}</td>
+              <td className="py-3 pr-3 font-medium text-navy">
+                <PersonName name={row.key} onPick={onPick && row.id ? () => onPick(row.id!) : undefined} />
+                {row.leads < smallSampleBelow ? (
+                  <span className="ml-2 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-mute">
+                    small sample
+                  </span>
+                ) : null}
+              </td>
+              <FunnelCells stat={row} funnel={funnel} topRate={topRate} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -64,6 +61,8 @@ function tasksHint(tasks: TaskSummary): string {
 
 export function Overview({
   summary,
+  funnel,
+  funnelFrom,
   tasks,
   whole,
   preview,
@@ -84,6 +83,14 @@ export function Overview({
   /** Zoho user ids of the sales team. Other lead owners are listed under the ranking, not in it. */
   teamIds: ReadonlySet<string>;
   summary: Summary;
+  /**
+   * True to show leads, applications and sales. False for a period that starts
+   * before the application step was recorded, which is shown as it always
+   * was: leads, conversions and the conversion rate.
+   */
+  funnel: boolean;
+  /** The first day the application step is counted from, when there is one. */
+  funnelFrom: Date | null;
   tasks: TaskSummary;
   /** True when showing the whole company rather than one person. */
   whole: boolean;
@@ -125,15 +132,20 @@ export function Overview({
       unrankedLeads={otherLeads}
       pickedLeads={source ? summary.leads : []}
       preview={preview}
+      funnel={funnel}
     />
   );
 
   const courses = (
-    <Panel title="Conversions by course" hint="Course taken from the application">
+    <Panel title={funnel ? "Sales by course" : "Conversions by course"} hint="Course taken from the application">
       {!courseFieldFound ? (
         <EmptyNote>No course field was found in the CRM.</EmptyNote>
       ) : summary.byCourse.length === 0 ? (
-        <EmptyNote>None of the leads received in this period have converted yet.</EmptyNote>
+        <EmptyNote>
+          {funnel
+            ? "None of the leads received in this period have become a sale yet."
+            : "None of the leads received in this period have converted yet."}
+        </EmptyNote>
       ) : (
         <ul className="divide-y divide-line">
           {summary.byCourse.map((course) => (
@@ -190,8 +202,8 @@ export function Overview({
           info={
             <>
               <span className="block">
-                Sales enquiries created in this period. A repeat enquiry from the same person counts as another lead. A
-                converted applicant with no sales enquiry counts as one lead.
+                Sales enquiries created in this period. A repeat enquiry from the same person counts as another lead. An
+                applicant with no sales enquiry counts as one lead.
               </span>
               <span className="block">
                 <strong className="font-semibold text-navy">Example:</strong> Jo enquires on 3 November and again on 20
@@ -200,68 +212,21 @@ export function Overview({
             </>
           }
         />
-        <Kpi
-          label="Conversions"
-          value={num(summary.conversions)}
-          note="Of the leads received in this period"
-          tone="text-good"
-          info={
-            <>
-              <span className="block">
-                Leads received in this period that have converted: the person has reached Preparing Enrolment Contract or
-                beyond on the Admissions Blueprint, or is on the historic student list. Each person counts once, against
-                their first enquiry.
-              </span>
-              <span className="block">
-                <strong className="font-semibold text-navy">Example:</strong> Jo enquired on 20 September and reached
-                Preparing Enrolment Contract in November. Jo is one conversion among September&apos;s leads.
-              </span>
-              <span className="block">A recent period&apos;s figure grows as more of its leads convert.</span>
-            </>
-          }
-        />
-        <Kpi
-          label="Conversion rate"
-          value={pct(summary.rate, summary.total)}
-          note="Conversions ÷ leads received"
-          tone="text-brand-strong"
-          info={
-            <>
-              <span className="block">The share of the leads received in this period that have converted.</span>
-              <span className="block">
-                <strong className="font-semibold text-navy">Example:</strong> 100 leads received in the month, 20 of them
-                converted, is 20 ÷ 100 = 20.0%.
-              </span>
-            </>
-          }
-        />
-        <Kpi
-          label="Still open"
-          value={num(summary.open)}
-          note="Not converted yet"
-          tone="text-navy"
-          info={
-            <>
-              <span className="block">
-                Leads received in this period that have not converted and are not a repeat enquiry.
-              </span>
-              <span className="block">
-                <strong className="font-semibold text-navy">Example:</strong> 85 leads received, 5 of them converted and 3
-                are repeat enquiries. 85 − 5 − 3 = 77 still open.
-              </span>
-            </>
-          }
-        />
+        {funnel ? <FunnelKpis summary={summary} /> : <ClassicKpis summary={summary} />}
       </div>
 
       {whole ? (
         <>
           <div className="grid gap-5 xl:grid-cols-2">
             {sources}
-            <Panel title="Team ranked" hint="By lead owner and call taker, best conversion rate first">
+            <Panel
+              title="Team ranked"
+              hint={`By lead owner and call taker, best ${funnel ? "lead → application" : "conversion"} rate first`}
+            >
               <RankTable
                 nameHeader="Team member"
                 rows={teamRows}
+                funnel={funnel}
                 smallSampleBelow={smallSampleBelow}
                 onPick={onPickPerson}
                 empty="The sales team has no leads in this period."
@@ -274,8 +239,12 @@ export function Overview({
                       <li key={row.id || row.key} className="flex justify-between gap-4">
                         <span className="truncate">{row.key}</span>
                         <span className="shrink-0 tabular-nums">
-                          {num(row.leads)} {row.leads === 1 ? "lead" : "leads"} · {num(row.conversions)}{" "}
-                          {row.conversions === 1 ? "conversion" : "conversions"}
+                          {num(row.leads)} {row.leads === 1 ? "lead" : "leads"} ·{" "}
+                          {funnel
+                            ? `${num(row.applications)} ${row.applications === 1 ? "application" : "applications"} · ${num(
+                                row.conversions,
+                              )} ${row.conversions === 1 ? "sale" : "sales"}`
+                            : `${num(row.conversions)} ${row.conversions === 1 ? "conversion" : "conversions"}`}
                         </span>
                       </li>
                     ))}
@@ -300,16 +269,167 @@ export function Overview({
       )}
 
       <p className="text-xs text-mute">
-        Leads received follow the enquiry Created Time in the chosen period. Conversions are those same leads that have
-        converted, whenever that happened: the person has reached Preparing Enrolment Contract or beyond on the Admissions
-        Blueprint, or is on the historic student list. So leads received = conversions + repeat enquiries + still open,
-        and every row of Lead sources{whole ? " and Team ranked" : ""} is counted the same way. When both Blueprint and
-        historic match, the Blueprint wins. A converted applicant with no matching sales enquiry counts as one lead and
-        one conversion, on the date they applied. A lead counts for
-        its owner and for the person selected to take the call
+        Leads received follow the enquiry Created Time in the chosen period.{" "}
+        {funnel ? (
+          <>
+            Applications are those same leads where the person is at any state on the Admissions Blueprint, whenever that
+            happened. Sales are the applications that have reached Preparing Enrolment Contract or beyond, or a lead
+            matched to the historic student list. A sale is still counted as an application, so lead → application does
+            not fall when an application becomes a sale. Leads received = applications + repeat enquiries + still open,
+            and every row of Lead sources{whole ? " and Team ranked" : ""} is counted the same way. An applicant with no
+            matching sales enquiry counts as one lead and one application, on the date they applied.
+          </>
+        ) : (
+          <>
+            Conversions are those same leads that have converted, whenever that happened: the person has reached Preparing
+            Enrolment Contract or beyond on the Admissions Blueprint, or is on the historic student list. So leads received
+            = conversions + repeat enquiries + still open, and every row of Lead sources{whole ? " and Team ranked" : ""}{" "}
+            is counted the same way.
+            {funnelFrom
+              ? ` The application step is only recorded for leads received from ${fmtDate(funnelFrom)}, so choose a period starting on or after that date to see lead → application and application → sale.`
+              : ""}
+          </>
+        )}{" "}
+        A lead counts for its owner and for the person selected to take the call
         {whole ? ", so one lead can count for two people in Team ranked; the overview totals count it once" : ""}. Task figures
         are as things stand now{source ? " and are not limited to the chosen lead source" : ""}.
       </p>
     </div>
+  );
+}
+
+/**
+ * The headline figures for the funnel: applications with the lead to
+ * application rate, sales with the application to sale rate, and the leads
+ * with no application.
+ */
+function FunnelKpis({ summary }: { summary: Summary }) {
+  return (
+    <>
+        <Kpi
+          label="Applications"
+          value={num(summary.applications)}
+          rate={pct(summary.applicationRate, summary.total)}
+          note="Lead → application: applications ÷ leads received"
+          tone="text-brand-strong"
+          info={
+            <>
+              <span className="block">
+                Leads received in this period where the person is at any state on the Admissions Blueprint. An application
+                that has gone on to be a sale is still counted here, so this figure does not fall when it does. Each
+                person counts once, against their first enquiry.
+              </span>
+              <span className="block">
+                <strong className="font-semibold text-navy">Example:</strong> 100 leads received in the month and 20 of
+                them have applied. 20 ÷ 100 = 20.0%. Eight of the 20 then become sales: still 20 applications, 20.0%.
+              </span>
+              <span className="block">A recent period&apos;s figure grows as more of its leads apply.</span>
+            </>
+          }
+        />
+        <Kpi
+          label="Sales"
+          value={num(summary.conversions)}
+          rate={pct(summary.saleRate, summary.applications)}
+          note="Application → sale: sales ÷ applications"
+          tone="text-good"
+          info={
+            <>
+              <span className="block">
+                Applications that have reached Preparing Enrolment Contract, Pending Applicant To Sign, Totara Setting Up
+                or Enrole/Finished Admissions Process on the Admissions Blueprint. A lead matched to the historic student
+                list is also a sale.
+              </span>
+              <span className="block">
+                <strong className="font-semibold text-navy">Example:</strong> 20 applications, 8 of them at Totara Setting
+                Up. 8 ÷ 20 = 40.0%.
+              </span>
+            </>
+          }
+        />
+        <Kpi
+          label="Still open"
+          value={num(summary.open)}
+          note="No application yet"
+          tone="text-navy"
+          info={
+            <>
+              <span className="block">
+                Leads received in this period that have not applied and are not a repeat enquiry.
+              </span>
+              <span className="block">
+                <strong className="font-semibold text-navy">Example:</strong> 85 leads received, 5 of them have applied
+                and 3 are repeat enquiries. 85 − 5 − 3 = 77 still open.
+              </span>
+            </>
+          }
+        />
+    </>
+  );
+}
+
+/**
+ * The headline figures for a period that starts before the application step
+ * was recorded, as they have always been shown: conversions, the conversion
+ * rate and the leads not converted.
+ */
+function ClassicKpis({ summary }: { summary: Summary }) {
+  // Leads with an application that is not a sale yet are not converted, so they count as still open here.
+  const stillOpen = summary.total - summary.conversions - summary.duplicates;
+  return (
+    <>
+      <Kpi
+        label="Conversions"
+        value={num(summary.conversions)}
+        note="Of the leads received in this period"
+        tone="text-good"
+        info={
+          <>
+            <span className="block">
+              Leads received in this period that have converted: the person has reached Preparing Enrolment Contract or
+              beyond on the Admissions Blueprint, or is on the historic student list. Each person counts once, against
+              their first enquiry.
+            </span>
+            <span className="block">
+              <strong className="font-semibold text-navy">Example:</strong> Jo enquired on 20 September and reached
+              Preparing Enrolment Contract in November. Jo is one conversion among September&apos;s leads.
+            </span>
+            <span className="block">A recent period&apos;s figure grows as more of its leads convert.</span>
+          </>
+        }
+      />
+      <Kpi
+        label="Conversion rate"
+        value={pct(summary.rate, summary.total)}
+        note="Conversions ÷ leads received"
+        tone="text-brand-strong"
+        info={
+          <>
+            <span className="block">The share of the leads received in this period that have converted.</span>
+            <span className="block">
+              <strong className="font-semibold text-navy">Example:</strong> 100 leads received in the month, 20 of them
+              converted, is 20 ÷ 100 = 20.0%.
+            </span>
+          </>
+        }
+      />
+      <Kpi
+        label="Still open"
+        value={num(stillOpen)}
+        note="Not converted yet"
+        tone="text-navy"
+        info={
+          <>
+            <span className="block">
+              Leads received in this period that have not converted and are not a repeat enquiry.
+            </span>
+            <span className="block">
+              <strong className="font-semibold text-navy">Example:</strong> 85 leads received, 5 of them converted and 3
+              are repeat enquiries. 85 − 5 − 3 = 77 still open.
+            </span>
+          </>
+        }
+      />
+    </>
   );
 }

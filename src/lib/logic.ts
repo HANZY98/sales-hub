@@ -9,7 +9,22 @@ import { sha256 } from "./sha256";
 import type { Viewer, ZohoCustomView, ZohoField, ZohoRecord } from "./types";
 import { resolveSourceViews, sourceViewOf, type SourceViewStatus } from "./views";
 
-export type LeadResult = "converted" | "duplicate" | "open";
+/**
+ * How far a lead has got.
+ *   "converted" a sale: the person is at one of the sale states on the
+ *               Admissions Blueprint, or on the historic student list. A sale
+ *               is still an application, and is counted as one.
+ *   "applied"   an application that is not a sale yet: the person is at any
+ *               other state on the Admissions Blueprint.
+ *   "duplicate" a repeat enquiry from someone whose first enquiry has the credit.
+ *   "open"      no application.
+ */
+export type LeadResult = "converted" | "applied" | "duplicate" | "open";
+
+/** True for a lead that became an application, whether or not it has gone on to be a sale. */
+export function hasApplied(lead: { result: LeadResult }): boolean {
+  return lead.result === "converted" || lead.result === "applied";
+}
 export type LayoutKind = "sales" | "admissions" | "other" | "unknown";
 
 export interface Lead {
@@ -40,8 +55,9 @@ export interface Lead {
   layoutName: string;
   result: LeadResult;
   /**
-   * The matching conversion, when this person has converted. "blueprint" is an
-   * Admissions applicant; "historic" is a student from the historic list.
+   * The matching application, when this person has applied. "blueprint" is an
+   * Admissions applicant, at the state given; "historic" is a student from
+   * the historic list.
    */
   applicant: { id: string; state: string; via: "blueprint" | "historic" } | null;
   raw: ZohoRecord;
@@ -76,9 +92,19 @@ export interface Diagnostics {
     records: number;
     salesLeads: number;
     applicants: number;
+    /** Records on the admissions layout with no Blueprint state, so not counted as an application. */
+    applicantsWithoutState: number;
+    /** Applicants not at a sale state whose lead was received before the application step is counted from. */
+    applicationsBeforeFunnel: number;
     convertedApplicants: number;
+    /** Sales: each person once. */
     conversions: number;
+    /** Applications, sales included: each person once. */
+    applications: number;
+    /** Applicants at a sale state with no matching sales enquiry. */
     unmatchedApplicants: number;
+    /** Applicants not yet at a sale state with no matching sales enquiry. */
+    unmatchedApplications: number;
     salesLeadsWithoutEmail: number;
     salesLeadsWithCallTaker: number;
     /** Leads sorted by lead source because their layout name was not recognised. */
@@ -107,19 +133,61 @@ export interface DateRange {
   to: Date | null;
 }
 
-export interface GroupStat {
-  key: string;
+/** The funnel for a set of leads: leads, then applications, then sales. */
+export interface Funnel {
   leads: number;
+  /** Leads that became an application. Sales are included: a sale is still an application. */
+  applications: number;
+  /** Leads that became a sale. */
   conversions: number;
+  /** Lead to application: applications ÷ leads. */
+  applicationRate: number;
+  /** Application to sale: sales ÷ applications. */
+  saleRate: number;
+  /** Lead to sale, the whole way: sales ÷ leads. */
   rate: number;
+}
+
+export interface GroupStat extends Funnel {
+  key: string;
+}
+
+/** A funnel with nothing in it. */
+export function emptyFunnel(): Funnel {
+  return { leads: 0, applications: 0, conversions: 0, applicationRate: 0, saleRate: 0, rate: 0 };
+}
+
+/** Adds one lead to a funnel's counts. The rates are worked out afterwards by withRates. */
+function countLead(funnel: Funnel, lead: Lead): void {
+  funnel.leads++;
+  if (hasApplied(lead)) funnel.applications++;
+  if (lead.result === "converted") funnel.conversions++;
+}
+
+function withRates<T extends Funnel>(funnel: T): T {
+  return {
+    ...funnel,
+    applicationRate: funnel.leads ? funnel.applications / funnel.leads : 0,
+    saleRate: funnel.applications ? funnel.conversions / funnel.applications : 0,
+    rate: funnel.leads ? funnel.conversions / funnel.leads : 0,
+  };
 }
 
 export interface Summary {
   leads: Lead[];
   total: number;
+  /** Leads that became an application, sales included. */
+  applications: number;
+  /** Leads that became a sale. */
   conversions: number;
   duplicates: number;
+  /** Leads with no application that are not a repeat enquiry. */
   open: number;
+  /** Lead to application: applications ÷ leads. */
+  applicationRate: number;
+  /** Application to sale: sales ÷ applications. */
+  saleRate: number;
+  /** Lead to sale, the whole way: sales ÷ leads. */
   rate: number;
   bySource: GroupStat[];
   byOwner: OwnerStat[];
@@ -452,16 +520,18 @@ interface Applicant {
 }
 
 /**
- * Sorts every record into sales leads and applicants, then applies the
- * conversion rule:
- *   an applicant on the admissions layout, at a converted Blueprint state,
- *   with the same email as a sales lead = one conversion.
- * One person is one conversion. The earliest sales lead gets the credit and
- * any later ones for the same email are marked as duplicates.
+ * Sorts every record into sales leads and applicants, then works out how far
+ * each lead has got:
+ *   an applicant on the admissions layout, at any Blueprint state, with the
+ *   same email as a sales lead = one application;
+ *   at one of the sale states = one sale as well. A sale stays an application.
+ * One person is one application and at most one sale. The earliest sales lead
+ * gets the credit and any later ones for the same email are marked as
+ * duplicates.
  *
- * A converted applicant with no matching sales lead at all (a direct
- * application) still counts as one lead and one conversion, so their rate is
- * 100%.
+ * An applicant with no matching sales lead at all (a direct application)
+ * still counts as one lead and one application, and as one sale once at a
+ * sale state.
  *
  * Each sales lead counts for its owner and for the person selected to take
  * the call. The viewer, when given, is who is signed in, so that a call taker
@@ -635,9 +705,10 @@ export function buildModel(input: {
   const salesLeadCount = salesLeads.length;
   const salesLeadsWithoutEmail = salesLeads.filter((lead) => !lead.email).length;
 
-  // Converted applicants with no matching sales enquiry (direct applications).
-  // Each one counts as one lead and one conversion, so the rate for them is 100%.
+  // Applicants with no matching sales enquiry (direct applications). Each one
+  // counts as one lead and one application, and as one sale at a sale state.
   let unmatchedApplicants = 0;
+  let unmatchedApplications = 0;
   const addDirect = (applicant: Applicant) => {
     salesLeads.push({
       id: applicant.id,
@@ -653,12 +724,16 @@ export function buildModel(input: {
       created: applicant.created,
       courseStart: null,
       layoutName: applicant.layoutName,
-      result: "converted",
+      result: applicant.converted ? "converted" : "applied",
       applicant: { id: applicant.id, state: applicant.state, via: "blueprint" },
       raw: applicant.raw,
     });
-    unmatchedApplicants++;
-    conversions++;
+    if (applicant.converted) {
+      unmatchedApplicants++;
+      conversions++;
+    } else {
+      unmatchedApplications++;
+    }
   };
   for (const applicant of convertedByEmail.values()) {
     if (!leadsByEmail.has(applicant.email)) addDirect(applicant);
@@ -734,6 +809,58 @@ export function buildModel(input: {
     conversions++;
   }
   const historicUnmatched = historic.length - historicGroups.size;
+
+  // Applications that are not a sale yet: applicants at any other Blueprint
+  // state. Worked out last, so the sales above are exactly as they would be
+  // without it. Someone already counted as a sale is not counted again. Only
+  // for leads received since the application step has been recorded; earlier
+  // leads are left as they were.
+  const funnelFrom = funnelStart(config);
+  const tracked = (created: Date | null) => !funnelFrom || (created != null && created >= funnelFrom);
+  const pendingByEmail = new Map<string, Applicant>();
+  let applicantsWithoutState = 0;
+  let applicationsBeforeFunnel = 0;
+  const addPending = (applicant: Applicant) => {
+    if (tracked(applicant.created)) addDirect(applicant);
+    else applicationsBeforeFunnel++;
+  };
+  for (const applicant of applicants) {
+    if (applicant.converted) continue;
+    if (!applicant.state) {
+      applicantsWithoutState++;
+      continue;
+    }
+    if (!applicant.email) {
+      addPending(applicant);
+      continue;
+    }
+    if (convertedByEmail.has(applicant.email)) continue;
+    const current = pendingByEmail.get(applicant.email);
+    if (!current || (applicant.modified && (!current.modified || applicant.modified > current.modified))) {
+      pendingByEmail.set(applicant.email, applicant);
+    }
+  }
+  for (const [email, applicant] of pendingByEmail) {
+    const group = leadsByEmail.get(email);
+    if (!group) {
+      addPending(applicant);
+      continue;
+    }
+    if (group.some((lead) => lead.result === "converted")) continue;
+    const open = group.filter((lead) => lead.result === "open").sort(byCreated);
+    if (open.length === 0) continue;
+    // The first enquiry gets the credit. When it came before the application
+    // step was recorded, nothing changes.
+    if (!tracked(open[0].created)) {
+      applicationsBeforeFunnel++;
+      continue;
+    }
+    open.forEach((lead, index) => {
+      lead.result = index === 0 ? "applied" : "duplicate";
+      lead.applicant = { id: applicant.id, state: applicant.state, via: "blueprint" };
+      if (index === 0 && applicant.course) lead.course = applicant.course;
+    });
+  }
 
   const picklistStates = pickValues(stateField);
   const picklistNorm = picklistStates.map(norm);
@@ -824,9 +951,13 @@ export function buildModel(input: {
         records: records.length,
         salesLeads: salesLeadCount,
         applicants: applicants.length,
+        applicantsWithoutState,
+        applicationsBeforeFunnel,
         convertedApplicants: convertedByEmail.size,
         conversions,
+        applications: salesLeads.filter(hasApplied).length,
         unmatchedApplicants,
+        unmatchedApplications,
         salesLeadsWithoutEmail,
         salesLeadsWithCallTaker: callTakers.size,
         sortedBySource,
@@ -839,6 +970,21 @@ export function buildModel(input: {
   };
 }
 
+/** The first day the application step is counted from, or null when it is counted for every lead. */
+export function funnelStart(config: Pick<HubConfig, "funnelFrom">): Date | null {
+  return toLocalDay(config.funnelFrom);
+}
+
+/**
+ * True when every lead in the period was received since the application step
+ * has been counted, so the period can be shown as leads, applications and
+ * sales. A period that starts earlier is shown as leads and sales only.
+ */
+export function showsFunnel(range: DateRange, config: Pick<HubConfig, "funnelFrom">): boolean {
+  const start = funnelStart(config);
+  return !start || (range.from != null && range.from >= start);
+}
+
 export function inRange(date: Date | null, range: DateRange): boolean {
   if (!range.from && !range.to) return true;
   if (!date) return false;
@@ -847,33 +993,44 @@ export function inRange(date: Date | null, range: DateRange): boolean {
   return true;
 }
 
-/** Best conversion rate first, then most leads, then name. */
-function ranked<T extends GroupStat>(groups: Iterable<T>): T[] {
+/**
+ * What a table is ranked by. "sale" is the lead to sale rate, used for periods
+ * shown as leads and sales only. "application" is the lead to application
+ * rate, then the application to sale rate, used when the funnel is shown.
+ */
+export type RankBy = "sale" | "application";
+
+/** Best rate first, then most leads, then name. */
+function ranked<T extends GroupStat>(groups: Iterable<T>, by: RankBy): T[] {
   return [...groups]
-    .map((group) => ({ ...group, rate: group.leads ? group.conversions / group.leads : 0 }))
-    .sort((a, b) => b.rate - a.rate || b.leads - a.leads || a.key.localeCompare(b.key));
+    .map(withRates)
+    .sort(
+      (a, b) =>
+        (by === "application" ? b.applicationRate - a.applicationRate || b.saleRate - a.saleRate : b.rate - a.rate) ||
+        b.leads - a.leads ||
+        a.key.localeCompare(b.key),
+    );
 }
 
 /**
- * Figures for each group of the given leads: how many there are and how many
- * of them have converted. Worked out as the headline figures are, so the rows
- * add up to them.
+ * Figures for each group of the given leads: how many there are, how many of
+ * them became an application and how many a sale. Worked out as the headline
+ * figures are, so the rows add up to them.
  */
-function groupStats(leads: Lead[], keyOf: (lead: Lead) => string): GroupStat[] {
+function groupStats(leads: Lead[], keyOf: (lead: Lead) => string, by: RankBy = "sale"): GroupStat[] {
   const groups = new Map<string, GroupStat>();
   for (const lead of leads) {
     const key = keyOf(lead).trim();
     // Leave blank and "Not set" out of the ranking; they still count in the totals.
     if (!key || norm(key) === "notset") continue;
-    const group = groups.get(key) ?? { key, leads: 0, conversions: 0, rate: 0 };
-    group.leads++;
-    if (lead.result === "converted") group.conversions++;
+    const group = groups.get(key) ?? { key, ...emptyFunnel() };
+    countLead(group, lead);
     groups.set(key, group);
   }
-  return ranked(groups.values());
+  return ranked(groups.values(), by);
 }
 
-/** Course names that should not appear in Conversions by course. */
+/** Course names that should not appear in Sales by course. */
 function courseLabel(course: string): string | null {
   const key = course.trim();
   if (!key) return null;
@@ -886,18 +1043,17 @@ function courseLabel(course: string): string | null {
  * name stay separate. A lead owned by one person with the call taken by
  * another counts for both.
  */
-function teamStats(leads: Lead[], people: Person[]): OwnerStat[] {
+function teamStats(leads: Lead[], people: Person[], by: RankBy): OwnerStat[] {
   const names = new Map(people.map((person) => [person.id, person.name]));
   const groups = new Map<string, OwnerStat>();
   for (const lead of leads) {
     for (const id of lead.creditIds.length > 0 ? lead.creditIds : [""]) {
-      const group = groups.get(id) ?? { id, key: names.get(id) || "Not set", leads: 0, conversions: 0, rate: 0 };
-      group.leads++;
-      if (lead.result === "converted") group.conversions++;
+      const group = groups.get(id) ?? { id, key: names.get(id) || "Not set", ...emptyFunnel() };
+      countLead(group, lead);
       groups.set(id, group);
     }
   }
-  return ranked(groups.values());
+  return ranked(groups.values(), by);
 }
 
 /** The lead's own source name, or "No source set" when none is set. */
@@ -942,7 +1098,11 @@ export function sourceBreakdown(
   group: string,
 ): GroupStat[] {
   return groupStats(sourcePartLeads(model, range, personId, group), ownSourceOf).sort(
-    (a, b) => b.leads - a.leads || b.conversions - a.conversions || a.key.localeCompare(b.key),
+    (a, b) =>
+      b.leads - a.leads ||
+      b.applications - a.applications ||
+      b.conversions - a.conversions ||
+      a.key.localeCompare(b.key),
   );
 }
 
@@ -1008,28 +1168,32 @@ export function sourceTable(
     ...bySource.map((row) => ({ ...row, latest: latest.get(row.key) ?? null })),
     ...options
       .filter((option) => option.key !== "" && !listed.has(option.key))
-      .map((option) => ({ key: option.key, leads: 0, conversions: 0, rate: 0, latest: option.latest })),
+      .map((option) => ({ key: option.key, ...emptyFunnel(), latest: option.latest })),
   ];
   if (grouping.shown.length === 0) return rows;
   for (const name of grouping.shown) {
-    if (!rows.some((row) => row.key === name)) rows.push({ key: name, leads: 0, conversions: 0, rate: 0, latest: null });
+    if (!rows.some((row) => row.key === name)) rows.push({ key: name, ...emptyFunnel(), latest: null });
   }
   return [...rows.filter((row) => row.key !== grouping.other), ...rows.filter((row) => row.key === grouping.other)];
 }
 
 /**
  * Report figures for the chosen period: the leads received in it (by
- * Created_Time) and how many of those leads have converted, whenever that
- * happened. So leads = conversions + repeat enquiries + still open, and no
- * figure depends on knowing the date of a conversion. With a personId, only
- * that person's leads are included. With a source, only leads in that row of
- * the Lead sources table.
+ * Created_Time), how many of those leads became an application and how many
+ * of those applications became a sale, whenever that happened. A sale is
+ * still counted as an application, so the lead to application rate never
+ * falls when an application moves on to a sale. Leads = applications +
+ * repeat enquiries + still open, and no figure depends on knowing the date of
+ * an application or a sale. With a personId, only that person's leads are
+ * included. With a source, only leads in that row of the Lead sources table.
+ * rankBy orders the lead source and team rows.
  */
 export function summarise(
   model: HubModel,
   range: DateRange,
   personId: string | null = null,
   source: string | null = null,
+  rankBy: RankBy = "sale",
 ): Summary {
   const scoped = model.leads.filter(
     (lead) =>
@@ -1045,15 +1209,20 @@ export function summarise(
     courses.set(key, (courses.get(key) ?? 0) + 1);
   }
 
+  const applications = leads.filter(hasApplied).length;
+
   return {
     leads,
     total: leads.length,
+    applications,
     conversions: converted.length,
     duplicates: leads.filter((lead) => lead.result === "duplicate").length,
     open: leads.filter((lead) => lead.result === "open").length,
+    applicationRate: leads.length ? applications / leads.length : 0,
+    saleRate: applications ? converted.length / applications : 0,
     rate: leads.length ? converted.length / leads.length : 0,
-    bySource: groupStats(leads, (lead) => lead.sourceGroup),
-    byOwner: teamStats(leads, model.people),
+    bySource: groupStats(leads, (lead) => lead.sourceGroup, rankBy),
+    byOwner: teamStats(leads, model.people, rankBy),
     byCourse: [...courses.entries()]
       .map(([key, count]) => ({ key, conversions: count }))
       .sort((a, b) => b.conversions - a.conversions || a.key.localeCompare(b.key)),

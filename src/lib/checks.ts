@@ -4,7 +4,7 @@
  */
 import type { HubConfig } from "../config/hub";
 import { preferredContactField } from "./calendar";
-import { fieldLabel, resolveAccess, type HubModel, type SalesTeam } from "./logic";
+import { fieldLabel, funnelStart, resolveAccess, type HubModel, type SalesTeam } from "./logic";
 import type { HubData, Viewer } from "./types";
 
 export type CheckLevel = "ok" | "info" | "warn" | "problem";
@@ -132,7 +132,7 @@ export function buildChecks(
       title: "Leads came back without a layout name",
       detail: `${count(
         totals.sortedByGuess,
-      )} leads have no layout name and no recognised lead source, so they can't be told apart: each is treated as a sales lead unless it is at a converted state. Figures are unreliable until this is fixed.`,
+      )} leads have no layout name and no recognised lead source, so they can't be told apart: each is treated as a sales lead unless it is at a sale state. Figures are unreliable until this is fixed.`,
     });
   } else {
     checks.push(
@@ -162,7 +162,7 @@ export function buildChecks(
             title: "No admissions layout found",
             detail: `No layout name contains ${quoted(config.admissionsLayoutPatterns)} and no lead source contains ${quoted(
               config.admissionsSourcePatterns,
-            )}, so no conversions can be counted.`,
+            )}, so no applications or sales can be counted.`,
           },
     );
     if (otherLayouts.length > 0) {
@@ -219,7 +219,7 @@ export function buildChecks(
     checks.push({
       level: "problem",
       title: "The field list could not be read",
-      detail: "Without it the Blueprint state field can't be found, so no conversions can be counted.",
+      detail: "Without it the Blueprint state field can't be found, so no applications or sales can be counted.",
     });
     return checks;
   }
@@ -230,7 +230,7 @@ export function buildChecks(
       title: "Blueprint state field not found",
       detail: `No picklist in the ${config.module} module contains any of ${quoted(
         config.convertedStates,
-      )}. No conversions can be counted.`,
+      )}. No applications or sales can be counted.`,
     });
   } else {
     checks.push({
@@ -241,8 +241,8 @@ export function buildChecks(
     if (diagnostics.statesNotInPicklist.length > 0) {
       checks.push({
         level: "warn",
-        title: "Some converted states were not found",
-        detail: `Not in the picklist: ${quoted(diagnostics.statesNotInPicklist)}. Applicants at these states are not being counted; check the spelling against the CRM.`,
+        title: "Some sale states were not found",
+        detail: `Not in the picklist: ${quoted(diagnostics.statesNotInPicklist)}. Applicants at these states are not being counted as sales; check the spelling against the CRM.`,
       });
     }
   }
@@ -406,7 +406,7 @@ export function buildChecks(
     checks.push({
       level: "ok",
       title: `Historic students: ${count(totals.historicStudents)}`,
-      detail: `${count(totals.historicConversions)} matched an open sales lead by email, phone or name and counted as a conversion. ${count(
+      detail: `${count(totals.historicConversions)} matched an open sales lead by email, phone or name and counted as a sale. ${count(
         totals.historicUnmatched,
       )} did not match. When the same person is also in the Admissions Blueprint, the Blueprint wins.`,
     });
@@ -415,24 +415,45 @@ export function buildChecks(
       level: "info",
       title: "No historic student list loaded",
       detail:
-        "Conversions come from the Admissions Blueprint only. To include the Students spreadsheet, run npm run prepare:historic on this computer before publishing.",
+        "Sales come from the Admissions Blueprint only. To include the Students spreadsheet, run npm run prepare:historic on this computer before publishing.",
     });
   }
 
   checks.push({
     level: "info",
-    title: "Conversions are counted against the leads they came from",
+    title: "Applications and sales are counted against the leads they came from",
     detail:
-      "For any period the hub counts the leads received in it and how many of those leads have converted, whenever that happened. It does not date conversions: Zoho does not let this page read when an applicant's status changed, and the date a record was last edited is not reliable.",
+      "For any period the hub counts the leads received in it, how many of those leads became an application and how many of those a sale, whenever that happened. A sale is still counted as an application. It does not date them: Zoho does not let this page read when an applicant's status changed, and the date a record was last edited is not reliable.",
+  });
+
+  const funnelFrom = funnelStart(config);
+  const since = funnelFrom
+    ? funnelFrom.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+    : "";
+  checks.push({
+    level: "info",
+    title: `${count(totals.applications)} applications in total, ${count(totals.conversions)} of them sales`,
+    detail:
+      `An applicant at any state on the Admissions Blueprint is an application${
+        funnelFrom ? `, for leads received from ${since}` : ""
+      }. ${count(totals.unmatchedApplications)} applicants not yet at a sale state had no matching sales enquiry, so each is counted as one lead and one application.` +
+      (funnelFrom
+        ? ` Leads received before ${since} are counted as a sale or not, as they always were, because there is no record of the application step for them; ${count(
+            totals.applicationsBeforeFunnel,
+          )} applicants not yet at a sale state belong to such leads and are not shown as applications. A period starting before ${since} is shown as leads, conversions and rate.`
+        : "") +
+      (totals.applicantsWithoutState > 0
+        ? ` ${count(totals.applicantsWithoutState)} records on the admissions layout have no Blueprint state and are not counted as applications.`
+        : ""),
   });
 
   checks.push({
     level: "info",
-    title: `${count(totals.conversions)} conversions in total`,
+    title: `${count(totals.conversions)} sales in total`,
     detail:
-      `${count(totals.convertedApplicants)} applicants are at a converted state` +
+      `${count(totals.convertedApplicants)} applicants are at a sale state` +
       (totals.historicConversions > 0 ? `, and ${count(totals.historicConversions)} came from the historic student list` : "") +
-      `. ${count(totals.unmatchedApplicants)} of them had no matching sales enquiry, so each is counted as one lead and one conversion (100%).` +
+      `. ${count(totals.unmatchedApplicants)} of them had no matching sales enquiry, so each is counted as one lead, one application and one sale.` +
       (totals.salesLeadsWithoutEmail > 0
         ? ` ${count(totals.salesLeadsWithoutEmail)} sales leads have no email and can never be matched by email.`
         : ""),

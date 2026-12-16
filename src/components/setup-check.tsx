@@ -66,7 +66,7 @@ export function SetupCheck({ checks, diagnostics }: { checks: Check[]; diagnosti
           )}
         </Panel>
 
-        <Panel title="Blueprint states" hint="Which states count as a conversion">
+        <Panel title="Blueprint states" hint="Every state is an application; these also count as a sale">
           {diagnostics.states.length === 0 ? (
             <EmptyNote>The Blueprint state field was not found.</EmptyNote>
           ) : (
@@ -75,7 +75,7 @@ export function SetupCheck({ checks, diagnostics }: { checks: Check[]; diagnosti
                 <tr className="border-b border-line text-left text-xs text-mute">
                   <th className="py-2.5 pl-5 font-medium">State</th>
                   <th className="py-2.5 pr-4 text-right font-medium">Applicants now</th>
-                  <th className="py-2.5 pr-5 font-medium">Counts as conversion</th>
+                  <th className="py-2.5 pr-5 font-medium">Counts as sale</th>
                 </tr>
               </thead>
               <tbody>

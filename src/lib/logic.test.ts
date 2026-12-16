@@ -11,8 +11,10 @@ import {
   detectCallTakerField,
   detectCourseField,
   detectStateField,
+  funnelStart,
   resolveAccess,
   salesTeam,
+  showsFunnel,
   sourceBreakdown,
   sourceOptions,
   sourcePartLeads,
@@ -87,11 +89,55 @@ describe("conversion rule", () => {
     }
   });
 
-  it("does not count states before preparing the contract, or rejected applicants", () => {
+  it("counts states before preparing the contract, and rejected applicants, as an application but not a sale", () => {
     for (const state of ["Waiting On Applicant To Pay", "Invoice Needed", "Applicant Rejected"]) {
-      const result = model([infoRequest({ Email: "jo@example.com" }), applicant({ Email: "jo@example.com", Lead_Status: state })]);
-      expect(result.leads[0].result).toBe("open");
+      const result = model([
+        infoRequest({ Email: "jo@example.com", Created_Time: "2026-11-05T09:00:00Z" }),
+        applicant({ Email: "jo@example.com", Lead_Status: state, Created_Time: "2026-11-20T09:00:00Z" }),
+      ]);
+      expect(result.leads).toHaveLength(1);
+      expect(result.leads[0]).toMatchObject({ result: "applied", applicant: { via: "blueprint", state } });
+      expect(result.diagnostics.totals).toMatchObject({ applications: 1, conversions: 0 });
     }
+  });
+
+  it("leaves a lead received before the application step was recorded as it was", () => {
+    // An October enquiry whose application is not a sale yet stays open; one at a sale state is still a sale.
+    const result = model([
+      infoRequest({ Email: "jo@example.com", Created_Time: "2026-10-20T09:00:00Z" }),
+      applicant({ Email: "jo@example.com", Lead_Status: "Waiting On Applicant To Pay", Created_Time: "2026-11-20T09:00:00Z" }),
+      infoRequest({ Email: "sam@example.com", Created_Time: "2026-10-21T09:00:00Z" }),
+      applicant({ Email: "sam@example.com", Lead_Status: "Totara Setting Up", Created_Time: "2026-11-21T09:00:00Z" }),
+    ]);
+    expect(Object.fromEntries(result.leads.map((entry) => [entry.email, entry.result]))).toEqual({
+      "jo@example.com": "open",
+      "sam@example.com": "converted",
+    });
+    expect(result.diagnostics.totals).toMatchObject({ applications: 1, conversions: 1, applicationsBeforeFunnel: 1 });
+
+    // With no start date in the settings, the application step is counted for every lead.
+    const always = model(
+      [
+        infoRequest({ Email: "jo@example.com", Created_Time: "2026-10-20T09:00:00Z" }),
+        applicant({ Email: "jo@example.com", Lead_Status: "Waiting On Applicant To Pay" }),
+      ],
+      { ...EVERY_SOURCE, funnelFrom: "" },
+    );
+    expect(always.leads[0].result).toBe("applied");
+  });
+
+  it("counts an applicant with no sales enquiry as one lead and one application, and leaves out one with no state", () => {
+    const result = model([
+      applicant({ id: "A1", Email: "direct@example.com", Lead_Status: "Waiting On Applicant To Pay", Created_Time: "2026-11-12T09:00:00Z" }),
+      applicant({ id: "A2", Email: "blank@example.com", Lead_Status: null, Created_Time: "2026-11-13T09:00:00Z" }),
+    ]);
+    expect(result.leads.map((entry) => `${entry.id} ${entry.result}`)).toEqual(["A1 applied"]);
+    expect(result.diagnostics.totals).toMatchObject({
+      applications: 1,
+      conversions: 0,
+      unmatchedApplications: 1,
+      applicantsWithoutState: 1,
+    });
   });
 
   it("ignores capitals and stray spaces in emails", () => {
@@ -283,7 +329,7 @@ describe("report figures", () => {
     expect(summary.total).toBe(4);
     expect(summary.conversions).toBe(2);
     expect(summary.rate).toBe(0.5);
-    expect(summary.bySource).toEqual([
+    expect(summary.bySource).toMatchObject([
       { key: "ELCAS", leads: 2, conversions: 1, rate: 0.5 },
       { key: "Google", leads: 2, conversions: 1, rate: 0.5 },
     ]);
@@ -300,7 +346,7 @@ describe("report figures", () => {
     expect(summary.conversions).toBe(1);
     expect(summary.open).toBe(1);
     expect(summary.leads.map((lead) => lead.source)).toEqual(["ELCAS", "ELCAS"]);
-    expect(summary.bySource).toEqual([{ key: "ELCAS", leads: 2, conversions: 1, rate: 0.5 }]);
+    expect(summary.bySource).toMatchObject([{ key: "ELCAS", leads: 2, conversions: 1, rate: 0.5 }]);
     expect(summary.byOwner.map((group) => group.key)).toEqual(["Ann"]);
     expect(summary.byCourse).toEqual([{ key: "HNC", conversions: 1 }]);
   });
@@ -340,7 +386,7 @@ describe("report figures", () => {
       infoRequest({ Email: "i@example.com", Lead_Source: "Reed", Created_Time: "2025-06-01T10:00:00Z" }),
     ]);
     const november = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
-    expect(sourceTable(summarise(built, november).bySource, sourceOptions(built, november))).toEqual([
+    expect(sourceTable(summarise(built, november).bySource, sourceOptions(built, november))).toMatchObject([
       { key: "ELCAS", leads: 2, conversions: 1, rate: 0.5, latest: new Date("2026-11-11T10:00:00Z") },
       { key: "Google", leads: 1, conversions: 0, rate: 0, latest: new Date("2026-11-12T10:00:00Z") },
       // Nothing received in November: listed after the ranked sources, biggest first. Leads with no source are left out.
@@ -365,7 +411,7 @@ describe("report figures", () => {
     );
     const november = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
     const summary = summarise(built, november);
-    expect(summary.bySource).toEqual([
+    expect(summary.bySource).toMatchObject([
       { key: "Other", leads: 3, conversions: 1, rate: 1 / 3 },
       { key: "ELCAS", leads: 1, conversions: 0, rate: 0 },
       { key: "Information Requests", leads: 1, conversions: 0, rate: 0 },
@@ -384,7 +430,7 @@ describe("report figures", () => {
 
     // Other drops down to the sources counted in it, biggest first, and they add up to its row.
     const parts = sourceBreakdown(built, november, null, "Other");
-    expect(parts).toEqual([
+    expect(parts).toMatchObject([
       { key: "Reed", leads: 1, conversions: 1, rate: 1 },
       { key: "FB Lead", leads: 1, conversions: 0, rate: 0 },
       { key: "No source set", leads: 1, conversions: 0, rate: 0 },
@@ -449,14 +495,14 @@ describe("report figures", () => {
     const summary = summarise(built, november);
     expect(summary).toMatchObject({ total: 3, conversions: 1, duplicates: 1, open: 1, rate: 1 / 3 });
     expect(summary.conversions + summary.duplicates + summary.open).toBe(summary.total);
-    expect(summary.bySource).toEqual([{ key: "ELCAS", leads: 3, conversions: 1, rate: 1 / 3 }]);
+    expect(summary.bySource).toMatchObject([{ key: "ELCAS", leads: 3, conversions: 1, rate: 1 / 3 }]);
     expect(summary.byOwner.map((row) => [row.key, row.leads, row.conversions])).toEqual([["Ann", 3, 1]]);
 
     // December's lead has not converted, so December shows no conversion and no row has more conversions than leads.
     const later = summarise(built, december);
     expect(later).toMatchObject({ total: 1, conversions: 0, open: 1, rate: 0 });
-    expect(later.bySource).toEqual([{ key: "Level 3", leads: 1, conversions: 0, rate: 0 }]);
-    expect(sourceTable(later.bySource, sourceOptions(built, december))).toEqual([
+    expect(later.bySource).toMatchObject([{ key: "Level 3", leads: 1, conversions: 0, rate: 0 }]);
+    expect(sourceTable(later.bySource, sourceOptions(built, december))).toMatchObject([
       { key: "Level 3", leads: 1, conversions: 0, rate: 0, latest: new Date("2026-12-03T09:00:00Z") },
       { key: "ELCAS", leads: 0, conversions: 0, rate: 0, latest: new Date("2026-11-09T09:00:00Z") },
     ]);
@@ -468,6 +514,71 @@ describe("report figures", () => {
       expect(all.bySource.reduce((sum, row) => sum + row.conversions, 0)).toBe(all.conversions);
       expect(all.bySource.every((row) => row.conversions <= row.leads)).toBe(true);
     }
+  });
+
+  it("shows leads, then applications, then sales, and keeps a sale counted as an application", () => {
+    const enquiries = [
+      infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-05T09:00:00Z" }),
+      // A repeat enquiry from the same person.
+      infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-09T09:00:00Z" }),
+      infoRequest({ Email: "b@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-06T09:00:00Z" }),
+      infoRequest({ Email: "c@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-07T09:00:00Z" }),
+      infoRequest({ Email: "d@example.com", Lead_Source: "Level 3", Owner: { id: "U2", name: "Bob" }, Created_Time: "2026-11-08T09:00:00Z" }),
+      infoRequest({ Email: "e@example.com", Lead_Source: "Level 3", Owner: { id: "U2", name: "Bob" }, Created_Time: "2026-11-08T10:00:00Z" }),
+    ];
+    const applied = (email: string, state: string) =>
+      applicant({ Email: email, Lead_Status: state, Created_Time: "2026-11-20T09:00:00Z" });
+    const november = { from: new Date(2026, 10, 1), to: new Date(2026, 11, 1) };
+
+    // Two ELCAS leads have applied, and one of the two is a sale. One Level 3 lead has applied.
+    const before = summarise(
+      model([...enquiries, applied("a@example.com", "Waiting On Applicant To Pay"), applied("b@example.com", "Totara Setting Up"), applied("d@example.com", "Invoice Needed")]),
+      november,
+      null,
+      null,
+      "application",
+    );
+    expect(before).toMatchObject({ total: 6, applications: 3, conversions: 1, duplicates: 1, open: 2 });
+    expect(before.applications + before.duplicates + before.open).toBe(before.total);
+    expect(before.applicationRate).toBe(3 / 6);
+    expect(before.saleRate).toBe(1 / 3);
+    // Ranked by lead to application rate: Level 3 has 1 of 2, ELCAS 2 of 4, so the application to sale rate decides.
+    expect(before.bySource).toMatchObject([
+      { key: "ELCAS", leads: 4, applications: 2, conversions: 1, applicationRate: 0.5, saleRate: 0.5, rate: 0.25 },
+      { key: "Level 3", leads: 2, applications: 1, conversions: 0, applicationRate: 0.5, saleRate: 0, rate: 0 },
+    ]);
+    expect(before.byOwner).toMatchObject([
+      { key: "Ann", leads: 4, applications: 2, conversions: 1 },
+      { key: "Bob", leads: 2, applications: 1, conversions: 0 },
+    ]);
+    expect(before.leads.filter((lead) => lead.email === "a@example.com").map((lead) => lead.result).sort()).toEqual([
+      "applied",
+      "duplicate",
+    ]);
+
+    // The first application moves on to a sale: lead to application stays the same, application to sale goes up.
+    const after = summarise(
+      model([...enquiries, applied("a@example.com", "Preparing Enrolment Contract"), applied("b@example.com", "Totara Setting Up"), applied("d@example.com", "Invoice Needed")]),
+      november,
+      null,
+      null,
+      "application",
+    );
+    expect(after).toMatchObject({ total: 6, applications: 3, conversions: 2, duplicates: 1, open: 2 });
+    expect(after.applicationRate).toBe(before.applicationRate);
+    expect(after.saleRate).toBe(2 / 3);
+    expect(after.bySource[0]).toMatchObject({ key: "ELCAS", applications: 2, conversions: 2, applicationRate: 0.5, saleRate: 1 });
+  });
+
+  it("shows the application step only for a period that starts once it is recorded", () => {
+    expect(showsFunnel({ from: new Date(2026, 10, 1), to: null }, HUB_CONFIG)).toBe(true);
+    expect(showsFunnel({ from: new Date(2026, 11, 1), to: new Date(2026, 11, 8) }, HUB_CONFIG)).toBe(true);
+    expect(showsFunnel({ from: new Date(2026, 9, 31), to: null }, HUB_CONFIG)).toBe(false);
+    expect(showsFunnel({ from: new Date(2026, 0, 1), to: null }, HUB_CONFIG)).toBe(false);
+    // All time has no start, so it reaches back before the application step was recorded.
+    expect(showsFunnel({ from: null, to: null }, HUB_CONFIG)).toBe(false);
+    expect(showsFunnel({ from: null, to: null }, { funnelFrom: "" })).toBe(true);
+    expect(funnelStart(HUB_CONFIG)).toEqual(new Date(2026, 10, 1));
   });
 
   it("counts a historic student as a conversion by email, phone or name, and uses their course", () => {
@@ -566,7 +677,7 @@ describe("report figures", () => {
       infoRequest({ Email: "d@example.com", Lead_Source: "Chat" }),
       applicant({ Email: "b@example.com", Lead_Status: "Totara Setting Up" }),
     ]);
-    expect(summarise(built, { from: null, to: null }).bySource).toEqual([
+    expect(summarise(built, { from: null, to: null }).bySource).toMatchObject([
       { key: "Information Requests", leads: 3, conversions: 1, rate: 1 / 3 },
       { key: "Chat", leads: 1, conversions: 0, rate: 0 },
     ]);
@@ -708,7 +819,7 @@ describe("who sees what", () => {
   });
 
   it("ranks the team with each person's id in the company view", () => {
-    expect(summarise(model(records), everything).byOwner).toEqual([
+    expect(summarise(model(records), everything).byOwner).toMatchObject([
       { id: "U2", key: "Bob", leads: 1, conversions: 1, rate: 1 },
       { id: "U1", key: "Ann", leads: 2, conversions: 1, rate: 0.5 },
     ]);
@@ -752,7 +863,7 @@ describe("who a lead counts for", () => {
     expect(summarise(built, everything, "U1")).toMatchObject({ total: 3, conversions: 1 });
     expect(summarise(built, everything, "U2")).toMatchObject({ total: 1, conversions: 1, rate: 1 });
     expect(summarise(built, everything)).toMatchObject({ total: 3, conversions: 1 });
-    expect(summarise(built, everything).byOwner).toEqual([
+    expect(summarise(built, everything).byOwner).toMatchObject([
       { id: "U2", key: "Bob", leads: 1, conversions: 1, rate: 1 },
       { id: "U1", key: "Ann", leads: 3, conversions: 1, rate: 1 / 3 },
     ]);

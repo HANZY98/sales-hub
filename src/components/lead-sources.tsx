@@ -2,10 +2,10 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { HUB_CONFIG } from "@/config/hub";
-import { fmtDate, num, pct } from "@/lib/format";
+import { fmtDate, num } from "@/lib/format";
 import { ownSourceOf, type GroupStat, type Lead, type SourceRow } from "@/lib/logic";
 import { openInZoho } from "@/lib/zoho";
-import { Bar, EmptyNote, Panel, PersonName, ResultBadge } from "./ui";
+import { EmptyNote, FunnelCells, FunnelHead, funnelColumns, Panel, PersonName, ResultBadge } from "./ui";
 
 /** Rows shown before "Show more". Sources with leads in the period are always shown. */
 const ROWS_SHOWN = 8;
@@ -19,7 +19,18 @@ const linkClass = "font-semibold text-brand-strong hover:underline";
  * The leads counted in a row, listed under it, newest first. A name opens the
  * lead in Zoho. Long lists are shown a batch at a time.
  */
-function LeadRows({ leads, preview, indent }: { leads: Lead[]; preview: boolean; indent: string }) {
+function LeadRows({
+  leads,
+  preview,
+  indent,
+  span,
+}: {
+  leads: Lead[];
+  preview: boolean;
+  indent: string;
+  /** How many columns the list stretches across, after the rank column. */
+  span: number;
+}) {
   const [shown, setShown] = useState(LEADS_SHOWN);
   const left = leads.length - shown;
   return (
@@ -27,7 +38,7 @@ function LeadRows({ leads, preview, indent }: { leads: Lead[]; preview: boolean;
       {leads.slice(0, shown).map((lead) => (
         <tr key={lead.id} className="border-b border-line bg-white text-[13px] last:border-0">
           <td className="py-2 pl-5" />
-          <td className={`py-2 pr-3 ${indent}`} colSpan={4}>
+          <td className={`py-2 pr-3 ${indent}`} colSpan={span}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <button
                 type="button"
@@ -48,7 +59,7 @@ function LeadRows({ leads, preview, indent }: { leads: Lead[]; preview: boolean;
       {left > 0 ? (
         <tr className="border-b border-line bg-white text-[13px] last:border-0">
           <td className="py-2 pl-5" />
-          <td className={`py-2 pr-3 ${indent}`} colSpan={4}>
+          <td className={`py-2 pr-3 ${indent}`} colSpan={span}>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <button type="button" onClick={() => setShown(shown + LEADS_MORE)} className={linkClass}>
                 Show {num(Math.min(LEADS_MORE, left))} more {Math.min(LEADS_MORE, left) === 1 ? "lead" : "leads"}
@@ -70,11 +81,14 @@ function LeadRows({ leads, preview, indent }: { leads: Lead[]; preview: boolean;
 }
 
 /**
- * Every lead source, ranked by conversion rate, with the sources that sent
- * nothing in the period listed underneath. Clicking a source limits the page
- * to its leads and lists them under its row; clicking it again, or "Show all
- * sources", goes back. Each row is worked out as the headline figures are, so
- * a picked row and the headline show the same leads, conversions and rate.
+ * Every lead source, ranked, with the sources that sent nothing in the period
+ * listed underneath. With the funnel, each row is leads, the applications
+ * that came from them and the sales that came from those; without it, leads,
+ * conversions and the conversion rate, as periods before the application step
+ * was recorded have always been shown.
+ * Clicking a source limits the page to its leads and lists them under its row;
+ * clicking it again, or "Show all sources", goes back. Each row is worked out
+ * as the headline figures are, so a picked row and the headline show the same.
  * The "Other" row opens to its sources instead, and each of those opens to the
  * leads counted in it.
  */
@@ -89,7 +103,14 @@ export function LeadSources({
   unrankedLeads = [],
   pickedLeads = [],
   preview = false,
+  funnel,
 }: {
+  /**
+   * True to show each row as leads, applications and sales. False, for a
+   * period that starts before the application step was recorded, to show
+   * leads, conversions and the conversion rate.
+   */
+  funnel: boolean;
   /** The leads of the picked source in this period, newest first. Listed under its row. */
   pickedLeads?: Lead[];
   /** The row that gathers every other source. It sits last and is not given a rank. */
@@ -118,6 +139,7 @@ export function LeadSources({
   const expanded = showAll || (pickedRow != null && rows.indexOf(pickedRow) >= limit);
   const visible = expanded ? rows : rows.slice(0, limit);
   const topRate = Math.max(0, ...rows.map((row) => row.rate));
+  const span = funnelColumns(funnel) + 1;
   const otherOpen = pickedRow != null && pickedRow.key === unranked && unrankedParts.length > 0;
 
   // Closing Other, or picking another source, hides the lead list under a part.
@@ -131,18 +153,16 @@ export function LeadSources({
   );
 
   return (
-    <Panel title="Lead sources" hint="Best to worst by conversion rate">
+    <Panel title="Lead sources" hint={funnel ? "Best to worst by lead → application rate" : "Best to worst by conversion rate"}>
       {rows.length === 0 ? (
         <EmptyNote>No leads have a lead source set.</EmptyNote>
       ) : (
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs text-mute">
-              <th className="w-10 py-2.5 pl-5 font-medium">#</th>
-              <th className="py-2.5 font-medium">Source</th>
-              <th className="py-2.5 pr-4 text-right font-medium">Leads</th>
-              <th className="py-2.5 pr-4 text-right font-medium">Conversions</th>
-              <th className="w-40 py-2.5 pr-5 font-medium">Rate</th>
+              <th className="w-10 py-2.5 pl-5 align-bottom font-medium">#</th>
+              <th className="py-2.5 align-bottom font-medium">Source</th>
+              <FunnelHead funnel={funnel} />
             </tr>
           </thead>
           <tbody>
@@ -195,20 +215,7 @@ export function LeadSources({
                         </span>
                       ) : null}
                     </td>
-                    <td className={`py-3 pr-4 text-right tabular-nums ${quiet ? "text-mute" : ""}`}>{num(row.leads)}</td>
-                    <td className={`py-3 pr-4 text-right tabular-nums ${quiet ? "text-mute" : ""}`}>
-                      {num(row.conversions)}
-                    </td>
-                    <td className="py-3 pr-5">
-                      <div className="flex items-center gap-2.5">
-                        <Bar share={topRate > 0 ? row.rate / topRate : 0} />
-                        <span
-                          className={`w-12 shrink-0 text-right tabular-nums ${quiet ? "text-mute" : "font-semibold text-navy"}`}
-                        >
-                          {pct(row.rate, row.leads)}
-                        </span>
-                      </div>
-                    </td>
+                    <FunnelCells stat={row} funnel={funnel} topRate={topRate} quiet={quiet} />
                   </tr>
                   {opens && selected
                     ? unrankedParts.map((part) => {
@@ -236,28 +243,17 @@ export function LeadSources({
                                   part.key
                                 )}
                               </td>
-                              <td className="py-2 pr-4 text-right text-charcoal tabular-nums">{num(part.leads)}</td>
-                              <td className="py-2 pr-4 text-right text-charcoal tabular-nums">
-                                {num(part.conversions)}
-                              </td>
-                              <td className="py-2 pr-5">
-                                <div className="flex items-center gap-2.5">
-                                  <Bar share={topRate > 0 ? part.rate / topRate : 0} />
-                                  <span className="w-12 shrink-0 text-right text-charcoal tabular-nums">
-                                    {pct(part.rate, part.leads)}
-                                  </span>
-                                </div>
-                              </td>
+                              <FunnelCells stat={part} funnel={funnel} topRate={topRate} pad="py-2" strong={false} />
                             </tr>
                             {partOpen ? (
-                              <LeadRows key={`${row.key}:${part.key}`} leads={partLeads} preview={preview} indent="pl-8" />
+                              <LeadRows key={`${row.key}:${part.key}`} leads={partLeads} preview={preview} indent="pl-8" span={span} />
                             ) : null}
                           </Fragment>
                         );
                       })
                     : null}
                   {selected && !opens && pickedLeads.length > 0 ? (
-                    <LeadRows key={row.key} leads={pickedLeads} preview={preview} indent="pl-4" />
+                    <LeadRows key={row.key} leads={pickedLeads} preview={preview} indent="pl-4" span={span} />
                   ) : null}
                 </Fragment>
               );

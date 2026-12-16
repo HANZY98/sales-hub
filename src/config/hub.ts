@@ -40,6 +40,14 @@ export interface HubConfig {
   otherSourcesName: string;
   /** Admissions New Blueprint states that count as a sale. */
   convertedStates: string[];
+  /**
+   * The first day ("YYYY-MM-DD") the application step is counted from. A lead
+   * received on or after it becomes an application once the person is at any
+   * state on the Admissions New Blueprint. Leads received earlier are counted
+   * as they always were, as a sale or not, because the CRM holds no record of
+   * the application step for them. "" counts it for every lead.
+   */
+  funnelFrom: string;
   /** Field API names. null means the hub finds the field itself. */
   fields: {
     email: string;
@@ -133,16 +141,21 @@ export const HUB_CONFIG: HubConfig = {
   shownSources: ["Information Requests", "Level 3", "ELCAS"],
   otherSourcesName: "Other",
 
-  // An applicant at any of these states is a conversion. Spacing and
-  // punctuation are ignored when matching, but spelling is not: the CRM's
-  // finished state really is spelt "Enrole/Finished Admissions Process"
-  // (confirmed against live leads on 14 Dec 2026), so it is written that way here.
+  // An applicant at any state is an application; at any of these states it is
+  // a sale as well. Spacing and punctuation are ignored when matching, but
+  // spelling is not: the CRM's finished state really is spelt
+  // "Enrole/Finished Admissions Process" (confirmed against live leads on
+  // 14 Dec 2026), so it is written that way here.
   convertedStates: [
     "Preparing Enrolment Contract",
     "Pending Applicant To Sign",
     "Totara Setting Up",
     "Enrole/Finished Admissions Process",
   ],
+
+  // Applicants with a Blueprint state only exist from November 2026, so the
+  // application step is counted for leads received from then on.
+  funnelFrom: "2026-11-01",
 
   fields: {
     email: "Email",
