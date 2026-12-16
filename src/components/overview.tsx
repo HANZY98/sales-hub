@@ -123,6 +123,7 @@ export function Overview({
       unranked={otherSource}
       unrankedParts={otherParts}
       unrankedLeads={otherLeads}
+      pickedLeads={source ? summary.leads : []}
       preview={preview}
     />
   );

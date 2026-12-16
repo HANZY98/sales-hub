@@ -9,18 +9,74 @@ import { Bar, EmptyNote, Panel, PersonName, ResultBadge } from "./ui";
 
 /** Rows shown before "Show more". Sources with leads in the period are always shown. */
 const ROWS_SHOWN = 8;
-/** Leads listed under an Other sub-row before "Show more". */
-const PART_LEADS_SHOWN = 20;
+/** Leads listed under a row at first, and how many more each "Show more" adds. */
+const LEADS_SHOWN = 20;
+const LEADS_MORE = 50;
 
 const linkClass = "font-semibold text-brand-strong hover:underline";
 
 /**
+ * The leads counted in a row, listed under it, newest first. A name opens the
+ * lead in Zoho. Long lists are shown a batch at a time.
+ */
+function LeadRows({ leads, preview, indent }: { leads: Lead[]; preview: boolean; indent: string }) {
+  const [shown, setShown] = useState(LEADS_SHOWN);
+  const left = leads.length - shown;
+  return (
+    <>
+      {leads.slice(0, shown).map((lead) => (
+        <tr key={lead.id} className="border-b border-line bg-white text-[13px] last:border-0">
+          <td className="py-2 pl-5" />
+          <td className={`py-2 pr-3 ${indent}`} colSpan={4}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button
+                type="button"
+                disabled={preview}
+                title={preview ? "Open in Zoho is not available in the preview" : "Open in Zoho"}
+                onClick={() => openInZoho(HUB_CONFIG.module, lead.id)}
+                className="truncate font-medium text-navy underline decoration-mute/60 underline-offset-4 hover:text-brand-strong hover:decoration-brand-strong disabled:cursor-not-allowed disabled:no-underline disabled:hover:text-navy"
+              >
+                {lead.name}
+              </button>
+              <ResultBadge result={lead.result} />
+              <span className="text-mute">Received {fmtDate(lead.created)}</span>
+              {lead.owner ? <span className="text-mute">· {lead.owner}</span> : null}
+            </div>
+          </td>
+        </tr>
+      ))}
+      {left > 0 ? (
+        <tr className="border-b border-line bg-white text-[13px] last:border-0">
+          <td className="py-2 pl-5" />
+          <td className={`py-2 pr-3 ${indent}`} colSpan={4}>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <button type="button" onClick={() => setShown(shown + LEADS_MORE)} className={linkClass}>
+                Show {num(Math.min(LEADS_MORE, left))} more {Math.min(LEADS_MORE, left) === 1 ? "lead" : "leads"}
+              </button>
+              {left > LEADS_MORE ? (
+                <button type="button" onClick={() => setShown(leads.length)} className={linkClass}>
+                  Show all {num(leads.length)}
+                </button>
+              ) : null}
+              <span className="text-mute">
+                Showing {num(shown)} of {num(leads.length)}
+              </span>
+            </div>
+          </td>
+        </tr>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * Every lead source, ranked by conversion rate, with the sources that sent
  * nothing in the period listed underneath. Clicking a source limits the page
- * to its leads; clicking it again, or "Show all sources", goes back. Each row
- * is worked out as the headline figures are, so a picked row and the headline
- * show the same leads, conversions and rate. The "Other" row opens to its
- * sources, and each of those opens to the leads counted in it.
+ * to its leads and lists them under its row; clicking it again, or "Show all
+ * sources", goes back. Each row is worked out as the headline figures are, so
+ * a picked row and the headline show the same leads, conversions and rate.
+ * The "Other" row opens to its sources instead, and each of those opens to the
+ * leads counted in it.
  */
 export function LeadSources({
   rows,
@@ -31,8 +87,11 @@ export function LeadSources({
   unranked = "",
   unrankedParts = [],
   unrankedLeads = [],
+  pickedLeads = [],
   preview = false,
 }: {
+  /** The leads of the picked source in this period, newest first. Listed under its row. */
+  pickedLeads?: Lead[];
   /** The row that gathers every other source. It sits last and is not given a rank. */
   unranked?: string;
   /** The sources that row is made of. They drop down under it while it is picked. */
@@ -51,7 +110,6 @@ export function LeadSources({
 }) {
   const [showAll, setShowAll] = useState(false);
   const [openPart, setOpenPart] = useState<string | null>(null);
-  const [partShown, setPartShown] = useState(PART_LEADS_SHOWN);
 
   const withLeads = rows.filter((row) => row.leads > 0).length;
   const limit = Math.max(withLeads, ROWS_SHOWN);
@@ -66,10 +124,6 @@ export function LeadSources({
   useEffect(() => {
     if (!otherOpen) setOpenPart(null);
   }, [otherOpen]);
-
-  useEffect(() => {
-    setPartShown(PART_LEADS_SHOWN);
-  }, [openPart]);
 
   const partLeads = useMemo(
     () => (openPart == null ? [] : unrankedLeads.filter((lead) => ownSourceOf(lead) === openPart)),
@@ -117,12 +171,14 @@ export function LeadSources({
                               ? "Hide these sources and show all sources"
                               : `Show ${row.key} leads only and list the sources counted here`
                             : selected
-                              ? "Show all sources"
-                              : `Show ${row.key} leads only`
+                              ? "Hide these leads and show all sources"
+                              : quiet
+                                ? `Show ${row.key} leads only`
+                                : `Show ${row.key} leads only and list them here`
                         }
                         onPick={() => onPick(selected ? null : row.key)}
                       />
-                      {opens ? (
+                      {opens || !quiet ? (
                         <span className="ml-1.5 text-[11px] text-mute" aria-hidden="true">
                           {selected ? "▾" : "▸"}
                         </span>
@@ -193,51 +249,16 @@ export function LeadSources({
                                 </div>
                               </td>
                             </tr>
-                            {partOpen
-                              ? partLeads.slice(0, partShown).map((lead) => (
-                                  <tr
-                                    key={`${row.key}:${part.key}:${lead.id}`}
-                                    className="border-b border-line bg-white text-[13px] last:border-0"
-                                  >
-                                    <td className="py-2 pl-5" />
-                                    <td className="py-2 pr-3 pl-8" colSpan={4}>
-                                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                        <button
-                                          type="button"
-                                          disabled={preview}
-                                          title={preview ? "Open in Zoho is not available in the preview" : "Open in Zoho"}
-                                          onClick={() => openInZoho(HUB_CONFIG.module, lead.id)}
-                                          className="truncate font-medium text-navy underline decoration-mute/60 underline-offset-4 hover:text-brand-strong hover:decoration-brand-strong disabled:cursor-not-allowed disabled:no-underline disabled:hover:text-navy"
-                                        >
-                                          {lead.name}
-                                        </button>
-                                        <ResultBadge result={lead.result} />
-                                        <span className="text-mute">Received {fmtDate(lead.created)}</span>
-                                        {lead.owner ? <span className="text-mute">· {lead.owner}</span> : null}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                ))
-                              : null}
-                            {partOpen && partLeads.length > partShown ? (
-                              <tr className="border-b border-line bg-white text-[13px] last:border-0">
-                                <td className="py-2 pl-5" />
-                                <td className="py-2 pr-3 pl-8" colSpan={4}>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPartShown(partLeads.length)}
-                                    className={linkClass}
-                                  >
-                                    Show {num(partLeads.length - partShown)} more{" "}
-                                    {partLeads.length - partShown === 1 ? "lead" : "leads"}
-                                  </button>
-                                </td>
-                              </tr>
+                            {partOpen ? (
+                              <LeadRows key={`${row.key}:${part.key}`} leads={partLeads} preview={preview} indent="pl-8" />
                             ) : null}
                           </Fragment>
                         );
                       })
                     : null}
+                  {selected && !opens && pickedLeads.length > 0 ? (
+                    <LeadRows key={row.key} leads={pickedLeads} preview={preview} indent="pl-4" />
+                  ) : null}
                 </Fragment>
               );
             })}
