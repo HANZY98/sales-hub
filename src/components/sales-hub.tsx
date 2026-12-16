@@ -15,6 +15,7 @@ import {
   salesTeam,
   sourceBreakdown,
   sourceOptions,
+  sourcePartLeads,
   sourceTable,
   summarise,
   summariseTasks,
@@ -141,6 +142,10 @@ function Ready({
     () => (otherSource ? sourceBreakdown(model, range, scopeId, otherSource) : []),
     [model, range, scopeId, otherSource],
   );
+  const otherLeads = useMemo(
+    () => (otherSource ? sourcePartLeads(model, range, scopeId, otherSource) : []),
+    [model, range, scopeId, otherSource],
+  );
   const taskSummary = useMemo(() => summariseTasks(tasks, range, scopeId), [tasks, range, scopeId]);
   const problems = checks.filter((check) => check.level === "problem");
   const tasksUnavailable = data.tasksError != null && data.tasks.length === 0 ? data.tasksError : null;
@@ -258,6 +263,7 @@ function Ready({
           sourceRows={sourceRows}
           otherSource={otherSource}
           otherParts={otherParts}
+          otherLeads={otherLeads}
           source={sourceKey}
           onPickSource={setSource}
           onShowAllTime={period === "all" ? undefined : () => setPeriod("all")}

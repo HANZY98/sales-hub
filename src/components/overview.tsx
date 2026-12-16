@@ -1,5 +1,5 @@
 import { num, pct } from "@/lib/format";
-import type { GroupStat, SourceRow, Summary, TaskSummary } from "@/lib/logic";
+import type { GroupStat, Lead, SourceRow, Summary, TaskSummary } from "@/lib/logic";
 import { LeadSources } from "./lead-sources";
 import { TaskTable, TeamTasksTable } from "./tasks";
 import { Bar, EmptyNote, Kpi, Panel, PersonName } from "./ui";
@@ -74,6 +74,7 @@ export function Overview({
   sourceRows,
   otherSource,
   otherParts,
+  otherLeads,
   source,
   onPickSource,
   onShowAllTime,
@@ -96,6 +97,8 @@ export function Overview({
   otherSource: string;
   /** The sources that row is made of, with their own figures. Not limited to the picked source. */
   otherParts: GroupStat[];
+  /** The leads counted in that row in this period, newest first. */
+  otherLeads: Lead[];
   /** Name of the lead source the figures are limited to, or null for every source. */
   source: string | null;
   onPickSource: (source: string | null) => void;
@@ -119,6 +122,8 @@ export function Overview({
       smallSampleBelow={smallSampleBelow}
       unranked={otherSource}
       unrankedParts={otherParts}
+      unrankedLeads={otherLeads}
+      preview={preview}
     />
   );
 

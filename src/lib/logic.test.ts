@@ -15,6 +15,7 @@ import {
   salesTeam,
   sourceBreakdown,
   sourceOptions,
+  sourcePartLeads,
   sourceTable,
   summarise,
   summariseTasks,
@@ -390,6 +391,11 @@ describe("report figures", () => {
     ]);
     expect(parts.reduce((sum, part) => sum + part.leads, 0)).toBe(3);
     expect(sourceBreakdown(built, { from: null, to: null }, null, "Other").map((part) => part.key)).toContain("Level 3 to 4");
+    // A part of Other drops down to its leads.
+    expect(sourcePartLeads(built, november, null, "Other", "No source set").map((lead) => lead.email)).toEqual([
+      "e@example.com",
+    ]);
+    expect(sourcePartLeads(built, november, null, "Other", "Reed").map((lead) => lead.email)).toEqual(["c@example.com"]);
 
     // Picking Other shows its leads, each still under its own source.
     expect(summarise(built, november, null, "Other").leads.map((lead) => lead.source).sort()).toEqual(["", "FB Lead", "Reed"]);

@@ -900,6 +900,35 @@ function teamStats(leads: Lead[], people: Person[]): OwnerStat[] {
   return ranked(groups.values());
 }
 
+/** The lead's own source name, or "No source set" when none is set. */
+export function ownSourceOf(lead: Lead): string {
+  const plain = norm(lead.source);
+  return plain === "" || plain === "notset" || plain === "none" ? "No source set" : lead.source.trim();
+}
+
+/**
+ * The leads counted in one row of the Lead sources table (such as "Other"),
+ * optionally limited to one of the sources that row gathers (such as
+ * "No source set"). Newest first.
+ */
+export function sourcePartLeads(
+  model: HubModel,
+  range: DateRange,
+  personId: string | null,
+  group: string,
+  part: string | null = null,
+): Lead[] {
+  return model.leads
+    .filter(
+      (lead) =>
+        (personId == null || lead.creditIds.includes(personId)) &&
+        lead.sourceGroup === group &&
+        inRange(lead.created, range) &&
+        (part == null || ownSourceOf(lead) === part),
+    )
+    .sort((a, b) => byCreated(b, a));
+}
+
 /**
  * The sources counted together in one row of the Lead sources table, such as
  * "Other", each with its own figures, biggest first. They are worked out as
@@ -912,17 +941,7 @@ export function sourceBreakdown(
   personId: string | null,
   group: string,
 ): GroupStat[] {
-  const leads = model.leads.filter(
-    (lead) =>
-      (personId == null || lead.creditIds.includes(personId)) &&
-      lead.sourceGroup === group &&
-      inRange(lead.created, range),
-  );
-  const own = (lead: Lead) => {
-    const plain = norm(lead.source);
-    return plain === "" || plain === "notset" || plain === "none" ? "No source set" : lead.source.trim();
-  };
-  return groupStats(leads, own).sort(
+  return groupStats(sourcePartLeads(model, range, personId, group), ownSourceOf).sort(
     (a, b) => b.leads - a.leads || b.conversions - a.conversions || a.key.localeCompare(b.key),
   );
 }
