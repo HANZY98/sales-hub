@@ -144,7 +144,13 @@ export function FunnelCells({
   pad = "py-3",
   quiet = false,
   strong = true,
+  alreadyApplied = false,
 }: {
+  /**
+   * True for the application form's row: every lead in it is already an
+   * application, so lead to application is shown as N/A instead of a rate.
+   */
+  alreadyApplied?: boolean;
   stat: Funnel;
   /** True to show the application step; false for leads, conversions and rate only. */
   funnel: boolean;
@@ -181,12 +187,18 @@ export function FunnelCells({
     <>
       <td className={`${count} pr-4`}>{num(stat.leads)}</td>
       <td className={`${count} pr-3`}>{num(stat.applications)}</td>
-      <td
-        className={`${rate} pr-4`}
-        title={`${num(stat.applications)} of ${num(stat.leads)} leads became an application`}
-      >
-        {pct(stat.applicationRate, stat.leads)}
-      </td>
+      {alreadyApplied ? (
+        <td className={`${pad} pr-4 text-right text-mute`} title="Not applicable: these came in as applications">
+          N/A
+        </td>
+      ) : (
+        <td
+          className={`${rate} pr-4`}
+          title={`${num(stat.applications)} of ${num(stat.leads)} leads became an application`}
+        >
+          {pct(stat.applicationRate, stat.leads)}
+        </td>
+      )}
       <td className={`${count} pr-3`}>{num(stat.conversions)}</td>
       <td
         className={`${rate} pr-5`}

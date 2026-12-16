@@ -72,6 +72,7 @@ export function Overview({
   teamIds,
   sourceRows,
   otherSource,
+  applicationSource,
   otherParts,
   otherLeads,
   source,
@@ -102,6 +103,11 @@ export function Overview({
   sourceRows: SourceRow[];
   /** Name of the row that gathers every source not listed on its own, or "" when every source is listed. */
   otherSource: string;
+  /**
+   * Name of the application form's row when it has one of its own, or "". Its
+   * leads came in as applications, so lead to application is shown as N/A.
+   */
+  applicationSource: string;
   /** The sources that row is made of, with their own figures. Not limited to the picked source. */
   otherParts: GroupStat[];
   /** The leads counted in that row in this period, newest first. */
@@ -133,6 +139,7 @@ export function Overview({
       pickedLeads={source ? summary.leads : []}
       preview={preview}
       funnel={funnel}
+      pinned={applicationSource}
     />
   );
 
@@ -212,7 +219,11 @@ export function Overview({
             </>
           }
         />
-        {funnel ? <FunnelKpis summary={summary} /> : <ClassicKpis summary={summary} />}
+        {funnel ? (
+          <FunnelKpis summary={summary} alreadyApplied={applicationSource !== "" && source === applicationSource} />
+        ) : (
+          <ClassicKpis summary={summary} />
+        )}
       </div>
 
       {whole ? (
@@ -303,14 +314,25 @@ export function Overview({
  * application rate, sales with the application to sale rate, and the leads
  * with no application.
  */
-function FunnelKpis({ summary }: { summary: Summary }) {
+function FunnelKpis({
+  summary,
+  alreadyApplied,
+}: {
+  summary: Summary;
+  /** True when the page is limited to the application form, whose leads came in as applications. */
+  alreadyApplied: boolean;
+}) {
   return (
     <>
         <Kpi
           label="Applications"
           value={num(summary.applications)}
-          rate={pct(summary.applicationRate, summary.total)}
-          note="Lead → application: applications ÷ leads received"
+          rate={alreadyApplied ? "N/A" : pct(summary.applicationRate, summary.total)}
+          note={
+            alreadyApplied
+              ? "Lead → application does not apply: these came in as applications"
+              : "Lead → application: applications ÷ leads received"
+          }
           tone="text-brand-strong"
           info={
             <>

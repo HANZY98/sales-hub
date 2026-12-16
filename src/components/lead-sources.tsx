@@ -104,7 +104,14 @@ export function LeadSources({
   pickedLeads = [],
   preview = false,
   funnel,
+  pinned = "",
 }: {
+  /**
+   * The application form's row, when it has one. It sits first and is not
+   * given a rank, and its lead to application figure is shown as N/A because
+   * its leads came in as applications.
+   */
+  pinned?: string;
   /**
    * True to show each row as leads, applications and sales. False, for a
    * period that starts before the application step was recorded, to show
@@ -140,6 +147,11 @@ export function LeadSources({
   const visible = expanded ? rows : rows.slice(0, limit);
   const topRate = Math.max(0, ...rows.map((row) => row.rate));
   const span = funnelColumns(funnel) + 1;
+  // Ranks count the sources that sent leads, leaving out the pinned row and the "Other" row.
+  const ranks = new Map<string, number>();
+  for (const row of rows) {
+    if (row.leads > 0 && row.key !== unranked && row.key !== pinned) ranks.set(row.key, ranks.size + 1);
+  }
   const otherOpen = pickedRow != null && pickedRow.key === unranked && unrankedParts.length > 0;
 
   // Closing Other, or picking another source, hides the lead list under a part.
@@ -166,7 +178,7 @@ export function LeadSources({
             </tr>
           </thead>
           <tbody>
-            {visible.map((row, index) => {
+            {visible.map((row) => {
               const selected = row === pickedRow;
               const quiet = row.leads === 0;
               // The row for every other source opens to list them when it is picked.
@@ -180,7 +192,7 @@ export function LeadSources({
                     <td
                       className={`py-3 pl-5 text-mute tabular-nums ${selected ? "shadow-[inset_3px_0_0_var(--color-brand)]" : ""}`}
                     >
-                      {quiet || row.key === unranked ? "–" : index + 1}
+                      {ranks.get(row.key) ?? "–"}
                     </td>
                     <td className="py-3 pr-3 font-medium text-navy">
                       <PersonName
@@ -215,7 +227,13 @@ export function LeadSources({
                         </span>
                       ) : null}
                     </td>
-                    <FunnelCells stat={row} funnel={funnel} topRate={topRate} quiet={quiet} />
+                    <FunnelCells
+                      stat={row}
+                      funnel={funnel}
+                      topRate={topRate}
+                      quiet={quiet}
+                      alreadyApplied={pinned !== "" && row.key === pinned}
+                    />
                   </tr>
                   {opens && selected
                     ? unrankedParts.map((part) => {

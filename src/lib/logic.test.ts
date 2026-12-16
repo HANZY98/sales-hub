@@ -11,6 +11,7 @@ import {
   detectCallTakerField,
   detectCourseField,
   detectStateField,
+  funnelShownSources,
   funnelStart,
   resolveAccess,
   salesTeam,
@@ -460,6 +461,51 @@ describe("report figures", () => {
       { name: "Level 3 to 4", leads: 1 },
       { name: "No source set", leads: 1 },
       { name: "Reed", leads: 1 },
+    ]);
+  });
+
+  it("gives the application form a row of its own, first, when the funnel is shown, and leaves earlier periods as they were", () => {
+    const built = model(
+      [
+        infoRequest({ Email: "a@example.com", Lead_Source: "Info Request", Created_Time: "2026-12-02T10:00:00Z" }),
+        infoRequest({ Email: "b@example.com", Lead_Source: "Info Request", Created_Time: "2026-12-03T10:00:00Z" }),
+        infoRequest({ Email: "c@example.com", Lead_Source: "Reed", Created_Time: "2026-12-04T10:00:00Z" }),
+        applicant({ Email: "a@example.com", Lead_Status: "Waiting On Applicant To Pay", Created_Time: "2026-12-05T10:00:00Z" }),
+        // Two people who applied without enquiring first. Their records have no Lead Source.
+        applicant({ Email: "x@example.com", Lead_Status: "Waiting On Applicant To Pay", Created_Time: "2026-12-06T10:00:00Z" }),
+        applicant({ Email: "y@example.com", Lead_Status: "Totara Setting Up", Created_Time: "2026-12-07T10:00:00Z" }),
+      ],
+      HUB_CONFIG,
+    );
+    const december = { from: new Date(2026, 11, 1), to: null };
+    expect(funnelShownSources(HUB_CONFIG)).toEqual(["Application Form", "Information Requests", "Level 3", "ELCAS"]);
+
+    // The funnel: the application form is listed by name and goes first; the others are ranked; Other is last.
+    const funnel = summarise(built, december, null, null, "application");
+    const table = sourceTable(funnel.bySource, sourceOptions(built, december, null, true), {
+      shown: funnelShownSources(HUB_CONFIG),
+      other: "Other",
+      first: "Application Form",
+    });
+    expect(table.map((row) => [row.key, row.leads, row.applications, row.conversions])).toEqual([
+      ["Application Form", 2, 2, 1],
+      ["Information Requests", 2, 1, 0],
+      ["Level 3", 0, 0, 0],
+      ["ELCAS", 0, 0, 0],
+      ["Other", 1, 0, 0],
+    ]);
+    expect(summarise(built, december, null, "Application Form", "application")).toMatchObject({ total: 2, applications: 2, conversions: 1 });
+    expect(sourceBreakdown(built, december, null, "Other", true).map((part) => part.key)).toEqual(["Reed"]);
+
+    // Leads and conversions only, as for earlier periods: the application form still counts under Other.
+    const classic = summarise(built, { from: null, to: null });
+    expect(classic.bySource.map((row) => [row.key, row.leads, row.conversions])).toEqual([
+      ["Other", 3, 1],
+      ["Information Requests", 2, 0],
+    ]);
+    expect(sourceBreakdown(built, { from: null, to: null }, null, "Other").map((part) => [part.key, part.leads])).toEqual([
+      ["Application Form", 2],
+      ["Reed", 1],
     ]);
   });
 

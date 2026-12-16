@@ -11,6 +11,7 @@ import { loadHistoricStudents } from "@/lib/historic";
 import {
   buildModel,
   buildTasks,
+  funnelShownSources,
   funnelStart,
   resolveAccess,
   salesTeam,
@@ -125,17 +126,20 @@ function Ready({
   // applications and sales; an earlier one as leads and conversions, as before.
   const funnel = showsFunnel(range, HUB_CONFIG);
   const rankBy = funnel ? "application" : "sale";
+  // With the funnel, the application form has a row of its own, first in the table.
+  const applicationSource = funnel && HUB_CONFIG.shownSources.length > 0 ? HUB_CONFIG.applicationSourceName : "";
 
   // Leads count for their owner and their call taker; tasks for their owner.
   const overall = useMemo(() => summarise(model, range, scopeId, null, rankBy), [model, range, scopeId, rankBy]);
   // Every source these leads have come from, so one that sent nothing in this period is still listed.
   const sourceRows = useMemo(
     () =>
-      sourceTable(overall.bySource, sourceOptions(model, range, scopeId), {
-        shown: HUB_CONFIG.shownSources,
+      sourceTable(overall.bySource, sourceOptions(model, range, scopeId, funnel), {
+        shown: funnel ? funnelShownSources(HUB_CONFIG) : HUB_CONFIG.shownSources,
         other: HUB_CONFIG.otherSourcesName,
+        first: applicationSource,
       }),
-    [overall, model, range, scopeId],
+    [overall, model, range, scopeId, funnel, applicationSource],
   );
   // A source picked in the Lead sources table limits the figures and the Leads tab to its leads.
   const sourceKey = source != null && sourceRows.some((row) => row.key === source) ? source : null;
@@ -146,12 +150,12 @@ function Ready({
   // What the "Other" row is made of, listed under it when it is picked.
   const otherSource = HUB_CONFIG.shownSources.length > 0 ? HUB_CONFIG.otherSourcesName : "";
   const otherParts = useMemo(
-    () => (otherSource ? sourceBreakdown(model, range, scopeId, otherSource) : []),
-    [model, range, scopeId, otherSource],
+    () => (otherSource ? sourceBreakdown(model, range, scopeId, otherSource, funnel) : []),
+    [model, range, scopeId, otherSource, funnel],
   );
   const otherLeads = useMemo(
-    () => (otherSource ? sourcePartLeads(model, range, scopeId, otherSource) : []),
-    [model, range, scopeId, otherSource],
+    () => (otherSource ? sourcePartLeads(model, range, scopeId, otherSource, null, funnel) : []),
+    [model, range, scopeId, otherSource, funnel],
   );
   const taskSummary = useMemo(() => summariseTasks(tasks, range, scopeId), [tasks, range, scopeId]);
   const problems = checks.filter((check) => check.level === "problem");
@@ -271,6 +275,7 @@ function Ready({
           teamIds={teamIds}
           sourceRows={sourceRows}
           otherSource={otherSource}
+          applicationSource={applicationSource}
           otherParts={otherParts}
           otherLeads={otherLeads}
           source={sourceKey}

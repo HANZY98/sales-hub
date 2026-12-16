@@ -38,6 +38,11 @@ export interface Lead {
    * no source. With none listed it is the lead's own source, or "" for none.
    */
   sourceGroup: string;
+  /**
+   * The same, for a period shown as leads, applications and sales. There the
+   * application form has a row of its own rather than counting under "Other".
+   */
+  funnelSourceGroup: string;
   owner: string;
   /** Zoho user id of the lead owner, or "" when Zoho did not give one. */
   ownerId: string;
@@ -430,12 +435,28 @@ function isBlankSource(source: string): boolean {
  * takes leads with no source set. With none listed it is the source itself,
  * or "" when none is set.
  */
-export function sourceRow(source: string, config: HubConfig): string {
+export function sourceRow(source: string, config: HubConfig, shown: string[] = config.shownSources): string {
   const plain = norm(source);
-  if (config.shownSources.length > 0) {
-    return config.shownSources.find((name) => norm(name) === plain) ?? config.otherSourcesName;
+  if (shown.length > 0) {
+    return shown.find((name) => norm(name) === plain) ?? config.otherSourcesName;
   }
   return isBlankSource(source) ? "" : source.trim();
+}
+
+/**
+ * The sources listed by name when a period is shown as leads, applications
+ * and sales: the application form first, then the sources listed in the
+ * settings. Empty when every source is listed separately.
+ */
+export function funnelShownSources(config: HubConfig): string[] {
+  if (config.shownSources.length === 0 || !config.applicationSourceName) return config.shownSources;
+  const name = norm(config.applicationSourceName);
+  return [config.applicationSourceName, ...config.shownSources.filter((source) => norm(source) !== name)];
+}
+
+/** The row of the Lead sources table a lead counts in, for the funnel or for leads and conversions only. */
+export function sourceGroupOf(lead: Lead, funnel: boolean): string {
+  return funnel ? lead.funnelSourceGroup : lead.sourceGroup;
 }
 
 /** Sorts a lead by its lead source, for leads whose layout name is not recognised. */
@@ -557,6 +578,7 @@ export function buildModel(input: {
   views?: ZohoCustomView[];
 }): HubModel {
   const { config, fields, records } = input;
+  const funnelShown = funnelShownSources(config);
   const historic = input.historic ?? [];
   const names = config.fields;
 
@@ -644,6 +666,7 @@ export function buildModel(input: {
         email,
         source: view ?? sourceName(source, config),
         sourceGroup: sourceRow(view ?? sourceName(source, config), config),
+        funnelSourceGroup: sourceRow(view ?? sourceName(source, config), config, funnelShown),
         owner: owner.name,
         ownerId: owner.id,
         callTaker: taker.name,
@@ -724,6 +747,7 @@ export function buildModel(input: {
       email: applicant.email,
       source: applicant.source,
       sourceGroup: sourceRow(applicant.source, config),
+      funnelSourceGroup: sourceRow(applicant.source, config, funnelShown),
       owner: applicant.owner,
       ownerId: applicant.ownerId,
       callTaker: "",
@@ -1072,7 +1096,7 @@ export function ownSourceOf(lead: Lead): string {
 /**
  * The leads counted in one row of the Lead sources table (such as "Other"),
  * optionally limited to one of the sources that row gathers (such as
- * "No source set"). Newest first.
+ * "No source set"). Newest first. funnel says which set of rows is in use.
  */
 export function sourcePartLeads(
   model: HubModel,
@@ -1080,12 +1104,13 @@ export function sourcePartLeads(
   personId: string | null,
   group: string,
   part: string | null = null,
+  funnel = false,
 ): Lead[] {
   return model.leads
     .filter(
       (lead) =>
         (personId == null || lead.creditIds.includes(personId)) &&
-        lead.sourceGroup === group &&
+        sourceGroupOf(lead, funnel) === group &&
         inRange(lead.created, range) &&
         (part == null || ownSourceOf(lead) === part),
     )
@@ -1103,8 +1128,9 @@ export function sourceBreakdown(
   range: DateRange,
   personId: string | null,
   group: string,
+  funnel = false,
 ): GroupStat[] {
-  return groupStats(sourcePartLeads(model, range, personId, group), ownSourceOf).sort(
+  return groupStats(sourcePartLeads(model, range, personId, group, null, funnel), ownSourceOf).sort(
     (a, b) =>
       b.leads - a.leads ||
       b.applications - a.applications ||
@@ -1126,21 +1152,22 @@ export interface SourceOption {
   latest: Date | null;
 }
 
-/** The source a lead is filtered under: its row of the Lead sources table. */
-function sourceKeyOf(lead: Lead): string {
-  return lead.sourceGroup;
-}
-
 /**
  * Every lead source the leads in view have ever come from, biggest first, so
  * a source stays on offer in a period when it sent nothing. Leads with no
- * source set are offered last. With a personId, only that person's leads count.
+ * source set are offered last. With a personId, only that person's leads
+ * count. funnel says which set of rows is in use.
  */
-export function sourceOptions(model: HubModel, range: DateRange, personId: string | null = null): SourceOption[] {
+export function sourceOptions(
+  model: HubModel,
+  range: DateRange,
+  personId: string | null = null,
+  funnel = false,
+): SourceOption[] {
   const options = new Map<string, SourceOption>();
   for (const lead of model.leads) {
     if (personId != null && !lead.creditIds.includes(personId)) continue;
-    const key = sourceKeyOf(lead);
+    const key = sourceGroupOf(lead, funnel);
     const option = options.get(key) ?? { key, label: key || "No source set", leads: 0, allTime: 0, latest: null };
     option.allTime++;
     if (inRange(lead.created, range)) option.leads++;
@@ -1166,8 +1193,12 @@ export interface SourceRow extends GroupStat {
 export function sourceTable(
   bySource: GroupStat[],
   options: SourceOption[],
-  /** The sources listed in the settings, which always get a row, and the name of the "Other" row, which goes last. */
-  grouping: { shown: string[]; other: string } = { shown: [], other: "" },
+  /**
+   * The sources listed in the settings, which always get a row, and the name
+   * of the "Other" row, which goes last. `first`, when given, is a listed
+   * source that goes first whatever its figures.
+   */
+  grouping: { shown: string[]; other: string; first?: string } = { shown: [], other: "" },
 ): SourceRow[] {
   const latest = new Map(options.map((option) => [option.key, option.latest]));
   const listed = new Set(bySource.map((row) => row.key));
@@ -1181,7 +1212,12 @@ export function sourceTable(
   for (const name of grouping.shown) {
     if (!rows.some((row) => row.key === name)) rows.push({ key: name, ...emptyFunnel(), latest: null });
   }
-  return [...rows.filter((row) => row.key !== grouping.other), ...rows.filter((row) => row.key === grouping.other)];
+  const first = grouping.first ?? "";
+  return [
+    ...rows.filter((row) => first !== "" && row.key === first),
+    ...rows.filter((row) => row.key !== grouping.other && !(first !== "" && row.key === first)),
+    ...rows.filter((row) => row.key === grouping.other),
+  ];
 }
 
 /**
@@ -1193,7 +1229,8 @@ export function sourceTable(
  * repeat enquiries + still open, and no figure depends on knowing the date of
  * an application or a sale. With a personId, only that person's leads are
  * included. With a source, only leads in that row of the Lead sources table.
- * rankBy orders the lead source and team rows.
+ * rankBy orders the lead source and team rows; "application" is the funnel
+ * view, where the application form has a row of its own.
  */
 export function summarise(
   model: HubModel,
@@ -1202,9 +1239,11 @@ export function summarise(
   source: string | null = null,
   rankBy: RankBy = "sale",
 ): Summary {
+  const funnel = rankBy === "application";
   const scoped = model.leads.filter(
     (lead) =>
-      (personId == null || lead.creditIds.includes(personId)) && (source == null || sourceKeyOf(lead) === source),
+      (personId == null || lead.creditIds.includes(personId)) &&
+      (source == null || sourceGroupOf(lead, funnel) === source),
   );
   const leads = scoped.filter((lead) => inRange(lead.created, range));
   const converted = leads.filter((lead) => lead.result === "converted");
@@ -1228,7 +1267,7 @@ export function summarise(
     applicationRate: leads.length ? applications / leads.length : 0,
     saleRate: applications ? converted.length / applications : 0,
     rate: leads.length ? converted.length / leads.length : 0,
-    bySource: groupStats(leads, (lead) => lead.sourceGroup, rankBy),
+    bySource: groupStats(leads, (lead) => sourceGroupOf(lead, funnel), rankBy),
     byOwner: teamStats(leads, model.people, rankBy),
     byCourse: [...courses.entries()]
       .map(([key, count]) => ({ key, conversions: count }))
