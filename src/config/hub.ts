@@ -48,6 +48,11 @@ export interface HubConfig {
    * the application step for them. "" counts it for every lead.
    */
   funnelFrom: string;
+  /**
+   * The lead source an applicant is reported under when its record on the
+   * admissions layout has no Lead Source set. "" leaves it as no source.
+   */
+  applicationSourceName: string;
   /** Field API names. null means the hub finds the field itself. */
   fields: {
     email: string;
@@ -153,9 +158,14 @@ export const HUB_CONFIG: HubConfig = {
     "Enrole/Finished Admissions Process",
   ],
 
-  // Applicants with a Blueprint state only exist from November 2026, so the
-  // application step is counted for leads received from then on.
-  funnelFrom: "2026-11-01",
+  // The application step is counted for leads received from 10 November 2026,
+  // when the Admissions New Blueprint was in full use. Anything received before
+  // then is counted as it always was.
+  funnelFrom: "2026-11-10",
+
+  // An applicant on the admissions layout with no Lead Source of its own came
+  // in through the application form, so it is reported under this source.
+  applicationSourceName: "Application Form",
 
   fields: {
     email: "Email",

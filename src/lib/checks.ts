@@ -437,6 +437,9 @@ export function buildChecks(
       `An applicant at any state on the Admissions Blueprint is an application${
         funnelFrom ? `, for leads received from ${since}` : ""
       }. ${count(totals.unmatchedApplications)} applicants not yet at a sale state had no matching sales enquiry, so each is counted as one lead and one application.` +
+      (config.applicationSourceName
+        ? ` An applicant whose record has no Lead Source is reported under "${config.applicationSourceName}".`
+        : "") +
       (funnelFrom
         ? ` Leads received before ${since} are counted as a sale or not, as they always were, because there is no record of the application step for them; ${count(
             totals.applicationsBeforeFunnel,

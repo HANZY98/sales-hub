@@ -92,7 +92,7 @@ describe("conversion rule", () => {
   it("counts states before preparing the contract, and rejected applicants, as an application but not a sale", () => {
     for (const state of ["Waiting On Applicant To Pay", "Invoice Needed", "Applicant Rejected"]) {
       const result = model([
-        infoRequest({ Email: "jo@example.com", Created_Time: "2026-11-05T09:00:00Z" }),
+        infoRequest({ Email: "jo@example.com", Created_Time: "2026-11-12T09:00:00Z" }),
         applicant({ Email: "jo@example.com", Lead_Status: state, Created_Time: "2026-11-20T09:00:00Z" }),
       ]);
       expect(result.leads).toHaveLength(1);
@@ -115,6 +115,14 @@ describe("conversion rule", () => {
     });
     expect(result.diagnostics.totals).toMatchObject({ applications: 1, conversions: 1, applicationsBeforeFunnel: 1 });
 
+    // The start date is 10 November: an enquiry or a direct application from the 9th is left as it was too.
+    const ninth = model([
+      infoRequest({ Email: "jo@example.com", Created_Time: "2026-11-09T09:00:00Z" }),
+      applicant({ Email: "jo@example.com", Lead_Status: "Waiting On Applicant To Pay", Created_Time: "2026-11-20T09:00:00Z" }),
+      applicant({ Email: "direct@example.com", Lead_Status: "Waiting On Applicant To Pay", Created_Time: "2026-11-09T10:00:00Z" }),
+    ]);
+    expect(ninth.leads.map((entry) => `${entry.email} ${entry.result}`)).toEqual(["jo@example.com open"]);
+
     // With no start date in the settings, the application step is counted for every lead.
     const always = model(
       [
@@ -132,6 +140,8 @@ describe("conversion rule", () => {
       applicant({ id: "A2", Email: "blank@example.com", Lead_Status: null, Created_Time: "2026-11-13T09:00:00Z" }),
     ]);
     expect(result.leads.map((entry) => `${entry.id} ${entry.result}`)).toEqual(["A1 applied"]);
+    // Its record has no Lead Source, so it is reported as coming in through the application form.
+    expect(result.leads[0].source).toBe("Application Form");
     expect(result.diagnostics.totals).toMatchObject({
       applications: 1,
       conversions: 0,
@@ -518,17 +528,17 @@ describe("report figures", () => {
 
   it("shows leads, then applications, then sales, and keeps a sale counted as an application", () => {
     const enquiries = [
-      infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-05T09:00:00Z" }),
+      infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-12T09:00:00Z" }),
       // A repeat enquiry from the same person.
-      infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-09T09:00:00Z" }),
-      infoRequest({ Email: "b@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-06T09:00:00Z" }),
-      infoRequest({ Email: "c@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-07T09:00:00Z" }),
-      infoRequest({ Email: "d@example.com", Lead_Source: "Level 3", Owner: { id: "U2", name: "Bob" }, Created_Time: "2026-11-08T09:00:00Z" }),
-      infoRequest({ Email: "e@example.com", Lead_Source: "Level 3", Owner: { id: "U2", name: "Bob" }, Created_Time: "2026-11-08T10:00:00Z" }),
+      infoRequest({ Email: "a@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-16T09:00:00Z" }),
+      infoRequest({ Email: "b@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-13T09:00:00Z" }),
+      infoRequest({ Email: "c@example.com", Lead_Source: "ELCAS", Owner: { id: "U1", name: "Ann" }, Created_Time: "2026-11-14T09:00:00Z" }),
+      infoRequest({ Email: "d@example.com", Lead_Source: "Level 3", Owner: { id: "U2", name: "Bob" }, Created_Time: "2026-11-15T09:00:00Z" }),
+      infoRequest({ Email: "e@example.com", Lead_Source: "Level 3", Owner: { id: "U2", name: "Bob" }, Created_Time: "2026-11-15T10:00:00Z" }),
     ];
     const applied = (email: string, state: string) =>
       applicant({ Email: email, Lead_Status: state, Created_Time: "2026-11-20T09:00:00Z" });
-    const november = { from: new Date(2026, 10, 1), to: new Date(2026, 11, 1) };
+    const november = { from: new Date(2026, 10, 10), to: new Date(2026, 11, 1) };
 
     // Two ELCAS leads have applied, and one of the two is a sale. One Level 3 lead has applied.
     const before = summarise(
@@ -571,14 +581,15 @@ describe("report figures", () => {
   });
 
   it("shows the application step only for a period that starts once it is recorded", () => {
-    expect(showsFunnel({ from: new Date(2026, 10, 1), to: null }, HUB_CONFIG)).toBe(true);
+    expect(showsFunnel({ from: new Date(2026, 10, 10), to: null }, HUB_CONFIG)).toBe(true);
     expect(showsFunnel({ from: new Date(2026, 11, 1), to: new Date(2026, 11, 8) }, HUB_CONFIG)).toBe(true);
-    expect(showsFunnel({ from: new Date(2026, 9, 31), to: null }, HUB_CONFIG)).toBe(false);
+    expect(showsFunnel({ from: new Date(2026, 10, 9), to: null }, HUB_CONFIG)).toBe(false);
+    expect(showsFunnel({ from: new Date(2026, 10, 1), to: new Date(2026, 11, 1) }, HUB_CONFIG)).toBe(false);
     expect(showsFunnel({ from: new Date(2026, 0, 1), to: null }, HUB_CONFIG)).toBe(false);
     // All time has no start, so it reaches back before the application step was recorded.
     expect(showsFunnel({ from: null, to: null }, HUB_CONFIG)).toBe(false);
     expect(showsFunnel({ from: null, to: null }, { funnelFrom: "" })).toBe(true);
-    expect(funnelStart(HUB_CONFIG)).toEqual(new Date(2026, 10, 1));
+    expect(funnelStart(HUB_CONFIG)).toEqual(new Date(2026, 10, 10));
   });
 
   it("counts a historic student as a conversion by email, phone or name, and uses their course", () => {

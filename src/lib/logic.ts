@@ -418,6 +418,12 @@ export function sourceName(source: string, config: HubConfig): string {
   return group ? group.name : source;
 }
 
+/** True when a lead source is empty or one of Zoho's ways of saying none is set. */
+function isBlankSource(source: string): boolean {
+  const plain = norm(source);
+  return plain === "" || plain === "notset" || plain === "none";
+}
+
 /**
  * The row of the Lead sources table a source counts in. With sources listed
  * in the settings, that is the listed source or the "Other" row, which also
@@ -429,7 +435,7 @@ export function sourceRow(source: string, config: HubConfig): string {
   if (config.shownSources.length > 0) {
     return config.shownSources.find((name) => norm(name) === plain) ?? config.otherSourcesName;
   }
-  return plain === "" || plain === "notset" || plain === "none" ? "" : source.trim();
+  return isBlankSource(source) ? "" : source.trim();
 }
 
 /** Sorts a lead by its lead source, for leads whose layout name is not recognised. */
@@ -653,11 +659,13 @@ export function buildModel(input: {
     } else if (kind === "admissions") {
       if (state) stateCounts.set(state, (stateCounts.get(state) ?? 0) + 1);
       const owner = lookupOf(record.Owner);
+      // An applicant with no Lead Source of its own came in through the application form.
+      const reported = reportedSource(record, source);
       applicants.push({
         id: String(record.id),
         name: recordName(record),
         email,
-        source: reportedSource(record, source),
+        source: isBlankSource(reported) ? config.applicationSourceName : reported,
         owner: owner.name,
         ownerId: owner.id,
         state,
@@ -1058,8 +1066,7 @@ function teamStats(leads: Lead[], people: Person[], by: RankBy): OwnerStat[] {
 
 /** The lead's own source name, or "No source set" when none is set. */
 export function ownSourceOf(lead: Lead): string {
-  const plain = norm(lead.source);
-  return plain === "" || plain === "notset" || plain === "none" ? "No source set" : lead.source.trim();
+  return isBlankSource(lead.source) ? "No source set" : lead.source.trim();
 }
 
 /**
